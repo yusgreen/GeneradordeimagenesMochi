@@ -1,0 +1,28 @@
+# Dependencias
+node_modules/
+
+# Datos locales y secretos
+data/
+.env
+.env.*
+*.pem
+*.key
+
+# Script legado con clave de API hardcodeada (no versionar)
+test_imagen.py
+
+# Resultados generados
+outputs/
+resultado.png
+
+# Build y temporales
+dist/
+*.tsbuildinfo
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Editores
+.vscode/
+.idea/
