@@ -1781,3 +1781,362 @@ body.modal-open { overflow: hidden; }
   .result-frame[data-count="2"] { grid-template-columns: 1fr; }
   .result-frame[data-count="2"] img { max-height: 34vh; }
 }
+
+/* ============================================================
+   Mejoras visuales — jerarquía, proporciones y micro-interacciones
+   (capa de refinamiento: no cambia selectores ni IDs)
+   ============================================================ */
+
+/* --- 1. Jerarquía tipográfica de la vista Crear --- */
+.view[data-view="create"] .view-head { margin-bottom: 32px; }
+
+.view[data-view="create"] .eyebrow { margin-bottom: 10px; }
+
+.view[data-view="create"] h1 {
+  font-size: clamp(1.95rem, 3.4vw, 2.65rem);
+  font-weight: 720;
+  letter-spacing: -.045em;
+  line-height: 1.06;
+  text-wrap: balance;
+}
+
+.view[data-view="create"] .lede {
+  margin-top: 12px;
+  max-width: 54ch;
+  color: var(--muted);
+  font-size: .98rem;
+  line-height: 1.6;
+}
+
+/* --- 2. Miniaturas de formato con su proporción real --- */
+.size-chip {
+  --thumb: 22px;
+  gap: 4px;
+  transition: border-color .2s ease, background .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+
+.ratio {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin: 0 auto 6px;
+  border: 1px solid rgba(27, 25, 23, .08);
+  border-radius: 4px;
+  background: #CFC7BC;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+
+.ratio-1 { width: var(--thumb); height: auto; aspect-ratio: 1 / 1; }
+.ratio-32 { width: auto; height: var(--thumb); aspect-ratio: 3 / 2; }
+.ratio-23 { width: var(--thumb); height: auto; aspect-ratio: 2 / 3; }
+
+.size-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 10px 20px -18px rgba(196, 85, 47, .9);
+  transform: translateY(-1px);
+}
+
+.size-chip.is-active .ratio {
+  border-color: var(--accent-600);
+  background: var(--accent);
+  box-shadow: 0 6px 12px -8px rgba(196, 85, 47, .85);
+  transform: scale(1.04);
+}
+
+.size-chip.is-active .size-name { color: var(--accent-600); }
+
+/* --- 3. Chips de estilo activos --- */
+.chip {
+  transition: border-color .18s ease, color .18s ease, background .18s ease,
+    box-shadow .18s ease, transform .18s ease;
+}
+
+.chip:hover { transform: translateY(-1px); }
+
+.chip.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-600);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px rgba(196, 85, 47, .35), 0 6px 14px -12px rgba(196, 85, 47, .9);
+}
+
+.chip.is-on:hover { background: #F6DFD3; color: var(--accent-600); }
+
+/* --- 4. Aparición de resultados, panel de Mochi y hover --- */
+@keyframes slotIn {
+  from { opacity: 0; transform: translateY(10px) scale(.99); }
+  to { opacity: 1; transform: none; }
+}
+
+.result-slot,
+.result-empty { animation: slotIn .4s cubic-bezier(.22, .8, .3, 1) both; }
+
+@keyframes chatIn {
+  from { opacity: 0; transform: translateX(26px); }
+  to { opacity: 1; transform: none; }
+}
+
+.chat { animation: chatIn .32s cubic-bezier(.22, .8, .3, 1) both; }
+
+.card {
+  transition: transform .22s ease, border-color .2s ease, box-shadow .2s ease;
+}
+
+.card:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-2);
+  box-shadow: 0 18px 34px -22px rgba(27, 25, 23, .28), var(--shadow);
+}
+
+.card:active { transform: translateY(-1px); }
+
+.btn-primary {
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 26px -18px rgba(196, 85, 47, .95);
+}
+
+.btn-primary:active:not(:disabled) { transform: translateY(0); }
+
+.btn-ghost,
+.tool-btn,
+.recent-item {
+  transition: transform .18s ease, background .18s ease, border-color .18s ease,
+    box-shadow .18s ease, color .18s ease;
+}
+
+/* Barra de progreso: brillo sutil en movimiento */
+.loader-track {
+  height: 7px;
+  box-shadow: inset 0 1px 2px rgba(27, 25, 23, .08);
+}
+
+.loader-fill {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 10px -2px rgba(196, 85, 47, .5);
+}
+
+.loader-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent);
+  transform: translateX(-100%);
+  animation: loaderSheen 1.5s ease-in-out infinite;
+}
+
+@keyframes loaderSheen {
+  to { transform: translateX(100%); }
+}
+
+/* --- 5. Claves enmascaradas, diálogos y avisos --- */
+.key-value {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: .76rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+}
+
+.modal-card { border-color: var(--line-2); }
+
+.modal-icon {
+  background: #FBE9E6;
+  box-shadow: 0 0 0 6px rgba(185, 59, 48, .07);
+}
+
+.modal-actions button {
+  transition: background .18s ease, border-color .18s ease,
+    transform .18s ease, box-shadow .18s ease;
+}
+
+.modal-actions button:hover { transform: translateY(-1px); }
+
+.modal-actions button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(196, 85, 47, .22);
+}
+
+.toast {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: 0 18px 40px -24px rgba(27, 25, 23, .45), var(--shadow);
+}
+
+.toast::before {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(46, 125, 91, .14);
+}
+
+.toast[data-kind="err"] { border-color: #F2C9C3; }
+
+.toast[data-kind="err"]::before {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(185, 59, 48, .14);
+}
+
+/* ============================================================
+   Asistente Mochi — acciones de prompt, adjuntos y estados
+   ============================================================ */
+
+/* Tarjetas de prompt: acción principal + "Usar y generar" */
+.prompt-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.prompt-actions .prompt-use,
+.prompt-actions .prompt-go {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
+  justify-content: center;
+  text-align: center;
+  white-space: normal;
+  transition: background .16s ease, border-color .16s ease,
+    color .16s ease, transform .16s ease;
+}
+
+.prompt-actions .prompt-use:hover,
+.prompt-actions .prompt-go:hover { transform: translateY(-1px); }
+
+.prompt-go {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: .76rem;
+  font-weight: 650;
+}
+
+.prompt-go:hover {
+  border-color: var(--accent-600);
+  background: var(--accent-600);
+  color: #fff;
+}
+
+.prompt-go .ico { width: 14px; height: 14px; }
+
+/* Contador de adjuntos */
+.chat-attach-count {
+  flex: none;
+  align-self: center;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Botón de enviar: atenuado en reposo, sólido cuando hay contenido */
+.chat-send {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  transition: background .2s ease, color .2s ease, border-color .2s ease,
+    box-shadow .2s ease, transform .2s ease;
+}
+
+.chat-send.is-ready {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 10px 18px -14px rgba(196, 85, 47, .95);
+}
+
+.chat-send.is-ready:hover:not(:disabled) { background: var(--accent-600); }
+
+.chat-send:not(.is-ready):hover:not(:disabled) { background: var(--surface-2); }
+
+.chat-send:disabled { opacity: .55; }
+
+/* Accesos secundarios como píldoras */
+.chat-help { flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+
+.chat-help-btn {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: .72rem;
+  font-weight: 600;
+  transition: background .16s ease, border-color .16s ease,
+    color .16s ease, transform .16s ease;
+}
+
+.chat-help-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-600);
+  text-decoration: none;
+  transform: translateY(-1px);
+}
+
+/* Indicador "Pensando…" */
+.typing { align-items: center; }
+
+.typing-label {
+  margin-left: 5px;
+  color: var(--muted);
+  font-size: .74rem;
+  font-style: normal;
+  animation: typingPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes typingPulse {
+  0%, 100% { opacity: .5; }
+  50% { opacity: 1; }
+}
+
+/* Error dentro del chat con reintento */
+.msg-bot .msg-bubble.msg-error {
+  border-color: #F2C9C3;
+  background: #FDF3F1;
+  color: var(--ink-2);
+}
+
+.msg-error-text { margin: 0; font-size: .8rem; line-height: 1.45; }
+
+.msg-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  padding: 7px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--accent-600);
+  font-size: .75rem;
+  font-weight: 650;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+
+.msg-retry:hover { background: var(--accent-soft); transform: translateY(-1px); }
+.msg-retry .ico { width: 13px; height: 13px; }
+
+/* Quitar adjunto */
+.chat-thumb button { transition: background .16s ease, transform .16s ease; }
+.chat-thumb button:hover { background: var(--danger); transform: scale(1.08); }

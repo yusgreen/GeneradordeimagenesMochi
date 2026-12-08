@@ -660,7 +660,11 @@
 
   function refreshChatSend() {
     const hasText = $("#chatInput").value.trim().length > 0;
-    $("#chatSend").disabled = chat.busy || (!hasText && !chat.attachments.length);
+    const ready = hasText || chat.attachments.length > 0;
+    const send = $("#chatSend");
+
+    send.disabled = chat.busy || !ready;
+    send.classList.toggle("is-ready", ready && !chat.busy);
     $("#chatAttach").disabled = chat.busy;
   }
 
@@ -690,6 +694,13 @@
     });
 
     bar.hidden = chat.attachments.length === 0;
+
+    const counter = $("#chatAttachCount");
+    if (counter) {
+      counter.textContent = `${chat.attachments.length}/${CHAT_MAX_ATTACHMENTS}`;
+      counter.hidden = chat.attachments.length === 0;
+    }
+
     refreshChatSend();
   }
 
@@ -755,10 +766,16 @@
       html += `<div class="prompt-card">
         ${total > 1 ? `<span class="prompt-label">Opción ${index}</span>` : ""}
         <p class="prompt-text">${esc(block.prompt)}</p>
-        <button class="prompt-use" type="button" data-prompt="${esc(block.prompt)}">
-          <svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>
-          <span>Usar este prompt</span>
-        </button>
+        <div class="prompt-actions">
+          <button class="prompt-use" type="button" data-prompt="${esc(block.prompt)}">
+            <svg class="ico" aria-hidden="true"><use href="#i-spark"/></svg>
+            <span>Usar este prompt</span>
+          </button>
+          <button class="prompt-go" type="button" data-prompt="${esc(block.prompt)}">
+            <svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>
+            <span>Usar y generar</span>
+          </button>
+        </div>
       </div>`;
     }
 
@@ -809,7 +826,7 @@
     const el = document.createElement("div");
     el.className = "msg msg-bot";
     el.innerHTML = `<span class="msg-avatar"><svg class="mochi" aria-hidden="true"><use href="#i-mochi"/></svg></span>
-      <div class="typing"><span></span><span></span><span></span></div>`;
+      <div class="typing"><span></span><span></span><span></span><em class="typing-label">Pensando…</em></div>`;
     log.appendChild(el);
     log.scrollTop = log.scrollHeight;
     return el;
@@ -819,6 +836,61 @@
     const area = $("#chatInput");
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 120)}px`;
+  }
+
+  async function requestReply(attachmentUrls, typingEl) {
+    try {
+      const data = await api("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          messages: chat.history.slice(-12),
+          keyId: $("#keySelect").value,
+          attachments: attachmentUrls,
+        }),
+      });
+
+      if (typingEl) typingEl.remove();
+      const reply = data && typeof data.reply === "string" ? data.reply.trim() : "";
+      if (!reply) throw new Error("El asistente no devolvió texto.");
+
+      chat.history.push({ role: "assistant", content: reply });
+      appendMsg("bot", reply);
+    } catch (err) {
+      if (typingEl) typingEl.remove();
+      appendChatError(err.message, attachmentUrls);
+    } finally {
+      chat.busy = false;
+      refreshChatSend();
+    }
+  }
+
+  function appendChatError(message, attachmentUrls) {
+    const log = $("#chatLog");
+    const el = document.createElement("div");
+    el.className = "msg msg-bot";
+    el.innerHTML = `<span class="msg-avatar"><svg class="mochi" aria-hidden="true"><use href="#i-mochi"/></svg></span>
+      <div class="msg-bubble msg-error">
+        <p class="msg-error-text">${esc(message)}</p>
+        <button class="msg-retry" type="button">
+          <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>
+          <span>Reintentar</span>
+        </button>
+      </div>`;
+
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+
+    const retry = el.querySelector(".msg-retry");
+    if (!retry) return;
+
+    retry.addEventListener("click", async () => {
+      if (chat.busy) return;
+      el.remove();
+      chat.busy = true;
+      refreshChatSend();
+      const typing = appendTyping();
+      await requestReply(attachmentUrls, typing);
+    });
   }
 
   async function sendChat(text) {
@@ -849,29 +921,7 @@
     refreshChatSend();
     const typing = appendTyping();
 
-    try {
-      const data = await api("/api/chat", {
-        method: "POST",
-        body: JSON.stringify({
-          messages: chat.history.slice(-12),
-          keyId: $("#keySelect").value,
-          attachments: attachments.map((att) => att.dataUrl),
-        }),
-      });
-
-      typing.remove();
-      const reply = data && typeof data.reply === "string" ? data.reply.trim() : "";
-      if (!reply) throw new Error("El asistente no devolvió texto.");
-
-      chat.history.push({ role: "assistant", content: reply });
-      appendMsg("bot", reply);
-    } catch (err) {
-      typing.remove();
-      appendMsg("bot", `No pude responder: ${err.message}`);
-    } finally {
-      chat.busy = false;
-      refreshChatSend();
-    }
+    await requestReply(attachments.map((att) => att.dataUrl), typing);
   }
 
   function improveCurrentPrompt() {
@@ -952,15 +1002,22 @@
     });
 
     $("#chatLog").addEventListener("click", (event) => {
-      const button = event.target.closest(".prompt-use");
+      const button = event.target.closest(".prompt-use, .prompt-go");
       if (!button) return;
+
       const area = $("#prompt");
       area.value = button.dataset.prompt || "";
       updateCounter();
-      setStatus("Prompt cargado desde el asistente.", "ok");
-      toast("Prompt listo para generar");
+      setView("create");
+
+      const go = button.classList.contains("prompt-go");
+      setStatus(go ? "Listo en Crear. Generando…" : "Listo en Crear: pulsa Generar.", "ok");
+      toast("Listo en Crear");
+
       if (window.innerWidth < 900) chatOpen(false);
       area.focus();
+
+      if (go) generate();
     });
 
     $("#askMochi").addEventListener("click", () => {
