@@ -13,6 +13,18 @@
 >
 > El plan gratuito duerme el servicio tras unos minutos de inactividad: el primer acceso puede tardar ~30 s.
 
+![Vista Crear de Mochi](docs/crear.jpg)
+
+| Galería | Asistente Mochi |
+| --- | --- |
+| ![Galería con imágenes generadas](docs/galeria.jpg) | ![Asistente Mochi convirtiendo una idea en prompt](docs/asistente.jpg) |
+
+| Configuración y claves | Texto legible generado por el modelo |
+| --- | --- |
+| ![Configuración de claves con verificación](docs/configuracion.jpg) | ![Cartel de madera con el texto Mochi Studio](docs/muestra-cartel.jpg) |
+
+> Todas las capturas son de la aplicación real. La última muestra una prueba de fidelidad tipográfica: el modelo escribió «Mochi Studio» sin errores.
+
 Aplicación web para **generar imágenes con IA** a partir de un prompt, **organizar la galería** en disco y **convertir ideas en prompts** con la ayuda de un asistente conversacional.
 
 Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el navegador y la API de Agnes (compatible con OpenAI): las claves nunca llegan al cliente y todas las operaciones sensibles ocurren en el servidor.
