@@ -7,7 +7,7 @@
 ![Deploy](https://img.shields.io/badge/Deploy-Render-46E3B7?logo=render&logoColor=white)
 
 > ### 🚀 Demo en vivo
-> **https://generadordeimagenesmochi.onrender.com**
+> **[Abrir demo](https://generadordeimagenesmochi.onrender.com)**
 >
 > **Contraseña de acceso:** `@mochi2026`
 >
@@ -23,7 +23,11 @@
 | --- | --- |
 | ![Configuración de claves con verificación](docs/configuracion.jpg) | ![Cartel de madera con el texto Mochi Studio](docs/muestra-cartel.jpg) |
 
-> Todas las capturas son de la aplicación real. La última muestra una prueba de fidelidad tipográfica: el modelo escribió «Mochi Studio» sin errores.
+<p align="center">
+  <img src="docs/muestra-cartel-2.jpg" width="440" alt="Segunda variante del cartel generado con el texto Mochi Studio" />
+</p>
+
+> Todas las capturas son de la aplicación real. Las dos últimas muestran una prueba de fidelidad tipográfica: el modelo escribió «Mochi Studio» sin errores en ambas.
 
 Aplicación web para **generar imágenes con IA** a partir de un prompt, **organizar la galería** en disco y **convertir ideas en prompts** con la ayuda de un asistente conversacional.
 
