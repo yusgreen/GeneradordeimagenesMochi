@@ -27,7 +27,7 @@
 
 Aplicación web para **generar imágenes con IA** a partir de un prompt, **organizar la galería** en disco y **convertir ideas en prompts** con la ayuda de un asistente conversacional.
 
-Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el navegador y la API de Agnes (compatible con OpenAI): las claves nunca llegan al cliente y todas las operaciones sensibles ocurren en el servidor.
+Mochi es una SPA (aplicación de una sola página) que actúa como **proxy seguro** entre el navegador y la API de Agnes (compatible con OpenAI): las claves nunca llegan al cliente y todas las operaciones sensibles ocurren en el servidor.
 
 ---
 
@@ -55,7 +55,7 @@ Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el n
 ## Descripción general
 
 - **Nombre interno:** `agnes-studio-ts` · versión `1.0.0`
-- **Tipo:** aplicación web de un solo usuario (portfolio).
+- **Tipo:** aplicación web de un solo usuario (portafolio).
 - **Objetivo:** demostrar una arquitectura full-stack limpia, tipada y segura sin depender de frameworks de frontend ni de una base de datos.
 - **Almacenamiento:** archivos JSON y PNG en disco.
 - **Despliegue:** local en `127.0.0.1` y público en Render con login propio (cookie de sesión) y Basic Auth para la API.
@@ -65,7 +65,7 @@ Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el n
 ## Características principales
 
 - **Generación de imágenes** con tres formatos (`1024×1024`, `1536×1024`, `1024×1536`) y hasta dos variantes por petición.
-- **Galería persistente** con selección múltiple, lightbox, descarga en PNG/JPG/WebP y borrado con confirmación.
+- **Galería local** con selección múltiple, lightbox, descarga en PNG/JPG/WebP y borrado con confirmación.
 - **Gestión de claves de API** con etiquetas, clave predeterminada, enmascarado y límite de 20 claves.
 - **Asistente Mochi** que transforma ideas en prompts listos para usar, con soporte para hasta 5 imágenes de referencia.
 - **Seguridad de extremo a extremo:** autenticación, cabeceras HTTP, validación de origen/host, límites de peticiones y protección anti prompt-injection.
@@ -90,7 +90,7 @@ Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el n
 
 ```
 Navegador (SPA vanilla)
-        │  fetch JSON (misma origen)
+        │  fetch JSON (mismo origen)
         ▼
 Express + TypeScript (src/server.ts)
         ├─ Login con cookie firmada + cabeceras de seguridad
@@ -105,10 +105,10 @@ Express + TypeScript (src/server.ts)
 ### Flujo de una generación
 
 1. El frontend envía `prompt`, `size`, `keyId` y `variants` a `POST /api/image`.
-2. El servidor valida la entrada y resuelve la clave en `data/config.json`.
+2. El servidor valida la entrada y resuelve la clave (`AGNES_API_KEY` o `data/config.json`).
 3. Llama al modelo de imagen; si se piden dos variantes intenta `n: 2` y recurre a peticiones individuales como *fallback*.
 4. Convierte `b64_json` o descarga `url` con validación de protocolo, tamaño y formato.
-5. Guarda el PNG y registra el metadato al inicio de `outputs/metadata.json` (escritura atómica).
+5. Guarda el PNG y registra los metadatos al inicio de `outputs/metadata.json` (escritura atómica).
 6. Devuelve `{ items, item }` y el frontend actualiza el lienzo y la galería.
 
 ---
@@ -154,14 +154,14 @@ npm install
 npm run dev
 ```
 
-Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuración** (o deja una clave `sk-…` en `test_imagen.py` para importarla en el primer arranque).
+Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuración**. Si tienes el archivo local `test_imagen.py` con una clave `sk-…`, se importa automáticamente en el primer arranque.
 
 ### Scripts
 
 | Comando | Descripción |
 | --- | --- |
 | `npm run dev` | Servidor con recarga automática (`tsx watch`) |
-| `npm start` | Servidor en modo desarrollo (`tsx`) |
+| `npm start` | Servidor sin recarga automática (`tsx`) |
 | `npm run build` | Compilación con `tsc` a `dist/` |
 | `node dist/server.js` | Servidor compilado (producción) |
 
@@ -187,7 +187,7 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 
 ### Compatibilidad con otros proveedores
 
-Mochi habla el protocolo **OpenAI-compatible** (`/images/generations` y `/chat/completions` con `Authorization: Bearer`). Para usar otro proveedor, cambia `AGNES_BASE_URL` y los modelos; las respuestas de imagen pueden venir como `b64_json` o `url`. Los tamaños admitidos son `1024x1024`, `1536x1024` y `1024x1536`. Usa el botón **Probar** de Configuración para comprobarlo antes de generar.
+Mochi habla el protocolo **compatible con OpenAI** (`/images/generations` y `/chat/completions` con `Authorization: Bearer`). Para usar otro proveedor, cambia `AGNES_BASE_URL` y los modelos; las respuestas de imagen pueden venir como `b64_json` o `url`. Los tamaños admitidos son `1024×1024`, `1536×1024` y `1024×1536`. Usa el botón **Probar** de Configuración para comprobarlo antes de generar.
 
 ---
 
@@ -216,9 +216,9 @@ Mochi habla el protocolo **OpenAI-compatible** (`/images/generations` y `/chat/c
 ### Configuración
 
 - Añadir clave con etiqueta (máx. 40 caracteres) y valor (`sk-…`, mínimo 12).
-- Lista enmascarada (`••••••••abcd`), marca de predeterminada y reasignación automática.
+- Lista enmascarada (`••••••••abcd`), indicador de predeterminada y reasignación automática.
 - Límite de **20 claves** y control de duplicados.
-- Botón **Probar** en cada clave: en dos fases. Primero verifica validez y compatibilidad con OpenAI (gratis, no genera nada); después ofrece una **prueba real** que genera una imagen de descarte para confirmar que funciona.
+- Botón **Probar** en cada clave, en dos fases: primero verifica la validez y la compatibilidad con OpenAI (gratis, no genera nada); después ofrece una **prueba real** que genera una imagen de descarte para confirmar que funciona.
 - La clave completa **nunca** se envía al navegador.
 
 ### Asistente Mochi
@@ -335,7 +335,7 @@ Array ordenado del más reciente al más antiguo:
 ]
 ```
 
-Ambos archivos se escriben de forma **atómica** (temporal + `rename`). Si se corrompen, se conserva una copia de seguridad antes de reiniciarlos.
+Ambos archivos se escriben de forma **atómica** (temporal + `rename`). Si se corrompen, se conserva una copia de seguridad antes de recrearlos.
 
 ---
 
@@ -355,7 +355,7 @@ Tokens definidos en `public/styles.css` (`:root`):
 | `--radius` | `20px` | Esquinas |
 | `--font` | Inter / Segoe UI / system-ui | Tipografía |
 
-- **Identidad:** el símbolo `#i-mochi` es un SVG vectorial original (perro esponjoso con gafas) reutilizado en la barra lateral, el resultado, la galería vacía, el chat y el favicon.
+- **Identidad:** el símbolo `#i-mochi` es un SVG original (perro esponjoso con gafas) reutilizado en la barra lateral, el resultado, la galería vacía, el chat y el favicon.
 - **Accesibilidad:** navegación por hash, `aria-live`, `radiogroup`/`radio`, `alertdialog` con foco gestionado y textos alternativos por imagen.
 
 ---
@@ -390,7 +390,7 @@ Tokens definidos en `public/styles.css` (`:root`):
 4. Añade las variables de entorno:
    - `APP_PASSWORD` (**obligatoria**; en este despliegue de demo: `@mochi2026`).
    - `APP_USER` (opcional, por defecto `mochi`).
-   - `AGNES_API_KEY` (**recomendada**: tu clave `sk-…`; así sobrevive a los redeploys sin disco persistente).
+   - `AGNES_API_KEY` (**recomendada**: tu clave `sk-…`; así sobrevive a los redespliegues sin disco persistente).
    - `ALLOWED_HOSTS` si usas un dominio propio.
 5. Crea el servicio y espera a **Live**. Abre la URL e introduce la contraseña (`APP_PASSWORD`) en la pantalla de login; la sesión dura 7 días.
 6. Entra en **Configuración**: si definiste `AGNES_API_KEY`, la verás como *Variable de entorno* (no editable desde la app); si no, añade tu clave manualmente.
@@ -414,7 +414,7 @@ Alternativa de desarrollo en Render: **Build** `npm install` · **Start** `npm s
 | Error por `tsx` en Render | Usa el build con `--include=dev` o el comando `node dist/server.js` |
 | El navegador muestra `{"detail":"Autenticación requerida."}` | Sesión caducada o cookies bloqueadas: abre `/login` e introduce la contraseña |
 | La contraseña no funciona | `APP_PASSWORD` cambió en Render (cuida mayúsculas y espacios) |
-| La galería se vacía sola | Plan Free: el disco es efímero y se borra en cada redeploy |
+| La galería se vacía sola | Plan Free: el disco es efímero y se borra en cada redespliegue |
 
 ---
 
@@ -422,4 +422,4 @@ Alternativa de desarrollo en Render: **Build** `npm install` · **Start** `npm s
 
 Desarrollado por **Angel Pereda** ([@yusgreen](https://github.com/yusgreen)).
 
-Proyecto personal con fines de portfolio. No se incluye una licencia de código abierto; consulta al autor antes de reutilizarlo.
+Proyecto personal con fines de portafolio. No se incluye una licencia de código abierto; consulta al autor antes de reutilizarlo.
