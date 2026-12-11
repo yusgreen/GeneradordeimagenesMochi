@@ -457,8 +457,13 @@
           <div class="key-value">${esc(key.preview)}</div>
         </div>
         <div class="key-actions">
-          ${key.isDefault ? "" : '<button class="btn-ghost" type="button" data-act="default">Usar por defecto</button>'}
-          <button class="btn-danger" type="button" data-act="delete">Eliminar</button>
+          ${
+            key.id === "env"
+              ? '<span class="badge">Variable de entorno</span>'
+              : `${
+                  key.isDefault ? "" : '<button class="btn-ghost" type="button" data-act="default">Usar por defecto</button>'
+                }<button class="btn-danger" type="button" data-act="delete">Eliminar</button>`
+          }
         </div>
       </div>`
       )

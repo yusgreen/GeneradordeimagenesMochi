@@ -33,6 +33,11 @@ const CHAT_MAX_MESSAGES = 12;
 const APP_USER = (process.env.APP_USER || "mochi").trim();
 const APP_PASSWORD = (process.env.APP_PASSWORD || "").trim();
 
+// Clave de Agnes definida por variable de entorno: no se guarda en disco y
+// funciona como predeterminada (útil en Render, donde el disco es efímero).
+const ENV_API_KEY = (process.env.AGNES_API_KEY || "").trim();
+const ENV_KEY_ID = "env";
+
 const SYSTEM_PROMPT = `Eres Mochi, el asistente creativo del estudio de imágenes "Mochi". Vives dentro de la propia aplicación.
 
 TU TRABAJO PRINCIPAL: convertir la idea que te cuenta la persona en un prompt listo para generar. Si te dice "un gato astronauta" o "mi perro en la playa", tú devuelves el prompt completo y pulido, sin pedir permiso y sin hacerle escribir más.
@@ -275,6 +280,28 @@ function getConfig(): AppConfig {
   return configCache;
 }
 
+function envKeyEntry(): ApiKeyEntry | null {
+  if (!ENV_API_KEY) return null;
+  return {
+    id: ENV_KEY_ID,
+    label: "Variable de entorno",
+    key: ENV_API_KEY,
+    createdAt: 0,
+    isDefault: true,
+  };
+}
+
+/** Claves visibles para el cliente: las del disco + la de entorno (si existe). */
+function visibleConfig(): AppConfig {
+  const disk = getConfig();
+  const env = envKeyEntry();
+  if (!env) return disk;
+  const rest = disk.keys
+    .filter((k) => k.key !== ENV_API_KEY)
+    .map((k) => ({ ...k, isDefault: false }));
+  return { keys: [env, ...rest] };
+}
+
 function persistConfig(cfg: AppConfig): AppConfig {
   configCache = normalizeConfig(cfg);
   writeJsonAtomic(CONFIG_FILE, configCache);
@@ -297,7 +324,7 @@ function toPublicKey(entry: ApiKeyEntry) {
 }
 
 function resolveKeyById(keyId?: string): ApiKeyEntry {
-  const cfg = getConfig();
+  const cfg = visibleConfig();
   if (!cfg.keys.length) {
     throw new HttpError(400, "No hay ninguna clave de API guardada. Añádela en Configuración.");
   }
@@ -569,7 +596,7 @@ app.get("/", (_req: Request, res: Response) => {
 /* ---- claves ---- */
 
 app.get("/api/keys", (_req: Request, res: Response) => {
-  const cfg = getConfig();
+  const cfg = visibleConfig();
   res.json({
     keys: cfg.keys.map(toPublicKey),
     defaultId: (cfg.keys.find((k) => k.isDefault) || cfg.keys[0])?.id ?? null,
@@ -583,6 +610,9 @@ app.post("/api/keys", (req: Request<{}, {}, KeyBody>, res: Response) => {
 
     if (key.length < 12) {
       throw new HttpError(400, "La clave parece incompleta (mínimo 12 caracteres).");
+    }
+    if (ENV_API_KEY && key === ENV_API_KEY) {
+      throw new HttpError(409, "Esa clave ya está definida por AGNES_API_KEY.");
     }
 
     const cfg = getConfig();
@@ -598,11 +628,11 @@ app.post("/api/keys", (req: Request<{}, {}, KeyBody>, res: Response) => {
       label: label || `Clave ${cfg.keys.length + 1}`,
       key,
       createdAt: Math.floor(Date.now() / 1000),
-      isDefault: cfg.keys.length === 0,
+      isDefault: !ENV_API_KEY && cfg.keys.length === 0,
     });
 
     persistConfig(cfg);
-    res.status(201).json({ keys: cfg.keys.map(toPublicKey) });
+    res.status(201).json({ keys: visibleConfig().keys.map(toPublicKey) });
   } catch (err) {
     sendError(res, err, "Error desconocido");
   }
@@ -610,6 +640,9 @@ app.post("/api/keys", (req: Request<{}, {}, KeyBody>, res: Response) => {
 
 app.patch("/api/keys/:id", (req: Request<{ id: string }, {}, KeyBody>, res: Response) => {
   try {
+    if (req.params.id === ENV_KEY_ID) {
+      throw new HttpError(400, "La clave definida por AGNES_API_KEY no se puede editar desde la app.");
+    }
     const cfg = getConfig();
     const entry = cfg.keys.find((k) => k.id === req.params.id);
     if (!entry) throw new HttpError(404, "Clave no encontrada.");
@@ -617,7 +650,7 @@ app.patch("/api/keys/:id", (req: Request<{ id: string }, {}, KeyBody>, res: Resp
     if (!label) throw new HttpError(400, "La etiqueta no puede estar vacía.");
     entry.label = label.slice(0, 40);
     persistConfig(cfg);
-    res.json({ keys: cfg.keys.map(toPublicKey) });
+    res.json({ keys: visibleConfig().keys.map(toPublicKey) });
   } catch (err) {
     sendError(res, err, "Error desconocido");
   }
@@ -625,12 +658,17 @@ app.patch("/api/keys/:id", (req: Request<{ id: string }, {}, KeyBody>, res: Resp
 
 app.post("/api/keys/:id/default", (req: Request<{ id: string }>, res: Response) => {
   try {
+    // La clave de entorno siempre es la predeterminada: no-op.
+    if (req.params.id === ENV_KEY_ID && ENV_API_KEY) {
+      res.json({ keys: visibleConfig().keys.map(toPublicKey) });
+      return;
+    }
     const cfg = getConfig();
     const entry = cfg.keys.find((k) => k.id === req.params.id);
     if (!entry) throw new HttpError(404, "Clave no encontrada.");
     for (const k of cfg.keys) k.isDefault = k.id === entry.id;
     persistConfig(cfg);
-    res.json({ keys: cfg.keys.map(toPublicKey) });
+    res.json({ keys: visibleConfig().keys.map(toPublicKey) });
   } catch (err) {
     sendError(res, err, "Error desconocido");
   }
@@ -638,13 +676,16 @@ app.post("/api/keys/:id/default", (req: Request<{ id: string }>, res: Response) 
 
 app.delete("/api/keys/:id", (req: Request<{ id: string }>, res: Response) => {
   try {
+    if (req.params.id === ENV_KEY_ID) {
+      throw new HttpError(400, "La clave definida por AGNES_API_KEY se quita desde las variables de entorno.");
+    }
     const cfg = getConfig();
     const index = cfg.keys.findIndex((k) => k.id === req.params.id);
     if (index === -1) throw new HttpError(404, "Clave no encontrada.");
     const [removed] = cfg.keys.splice(index, 1);
     if (removed.isDefault && cfg.keys.length) cfg.keys[0].isDefault = true;
     persistConfig(cfg);
-    res.json({ keys: cfg.keys.map(toPublicKey) });
+    res.json({ keys: visibleConfig().keys.map(toPublicKey) });
   } catch (err) {
     sendError(res, err, "Error desconocido");
   }
@@ -1204,6 +1245,10 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
         : "Error interno";
   return res.status(status).json({ detail: message });
 });
+
+if (ENV_API_KEY && ENV_API_KEY.length < 12) {
+  console.warn("Aviso: AGNES_API_KEY parece incompleta (menos de 12 caracteres).");
+}
 
 if (IS_RENDER && !APP_PASSWORD) {
   console.error(

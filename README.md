@@ -155,6 +155,7 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 | `AGNES_BASE_URL` | `https://apihub.agnes-ai.com/v1` | Endpoint compatible con OpenAI |
 | `AGNES_IMAGE_MODEL` | `agnes-image-2.5-flash` | Modelo de imágenes |
 | `AGNES_CHAT_MODEL` | `agnes-2.5-flash` | Modelo del asistente |
+| `AGNES_API_KEY` | — | Clave de Agnes por variable de entorno: no se guarda en disco y actúa como predeterminada |
 | `APP_USER` | `mochi` | Usuario de la autenticación básica |
 | `APP_PASSWORD` | — | Contraseña de Basic Auth. **Obligatoria en Render** |
 | `ALLOWED_HOSTS` | — | Hosts adicionales permitidos, separados por coma |
@@ -353,9 +354,10 @@ Tokens definidos en `public/styles.css` (`:root`):
 4. Añade las variables de entorno:
    - `APP_PASSWORD` (**obligatoria**; puedes usar el botón **Generate**).
    - `APP_USER` (opcional, por defecto `mochi`).
+   - `AGNES_API_KEY` (**recomendada**: tu clave `sk-…`; así sobrevive a los redeploys sin disco persistente).
    - `ALLOWED_HOSTS` si usas un dominio propio.
 5. Crea el servicio y espera a **Live**. El navegador pedirá usuario y contraseña.
-6. Entra en **Configuración** y añade tu clave de Agnes.
+6. Entra en **Configuración**: si definiste `AGNES_API_KEY`, la verás como *Variable de entorno* (no editable desde la app); si no, añade tu clave manualmente.
 
 > **Persistencia:** en el plan gratuito el sistema de archivos es efímero. Para conservar claves e imágenes entre despliegues, usa un plan con disco persistente y móntalo en `/opt/render/project/src/data` y `/opt/render/project/src/outputs`.
 
