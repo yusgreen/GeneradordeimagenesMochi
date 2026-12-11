@@ -238,6 +238,13 @@
         </label>
         <div class="toolbar-actions">
           <span class="count" id="countLabel">0 imágenes</span>
+          <div class="format-row" id="formatRow" role="radiogroup" aria-label="Formato de descarga">
+            <button class="format-chip is-active" type="button" role="radio" aria-checked="true" data-format="png">PNG</button>
+            <button class="format-chip" type="button" role="radio" aria-checked="false" data-format="jpg">JPG</button>
+            <button class="format-chip" type="button" role="radio" aria-checked="false" data-format="webp">WebP</button>
+          </div>
+          <button class="btn-ghost" id="shareSelected" type="button" disabled>Compartir</button>
+          <button class="btn-ghost" id="downloadSelected" type="button" disabled>Descargar</button>
           <button class="btn-danger" id="deleteSelected" type="button" disabled>Borrar seleccionadas</button>
           <button class="btn-danger" id="deleteAll" type="button" disabled>Borrar todo</button>
         </div>
@@ -360,6 +367,15 @@
     <figure class="lb-figure">
       <img id="lbImg" alt="" />
       <figcaption id="lbCaption"></figcaption>
+      <div class="lb-actions">
+        <div class="format-row" id="lbFormatRow" role="radiogroup" aria-label="Formato de descarga">
+          <button class="format-chip is-active" type="button" role="radio" aria-checked="true" data-format="png">PNG</button>
+          <button class="format-chip" type="button" role="radio" aria-checked="false" data-format="jpg">JPG</button>
+          <button class="format-chip" type="button" role="radio" aria-checked="false" data-format="webp">WebP</button>
+        </div>
+        <button class="lb-btn" id="lbShare" type="button">Compartir</button>
+        <button class="lb-btn" id="lbDownload" type="button">Descargar</button>
+      </div>
     </figure>
     <button class="lb-nav lb-next" id="lbNext" type="button" aria-label="Siguiente">
       <svg class="ico" aria-hidden="true"><use href="#i-right"/></svg>

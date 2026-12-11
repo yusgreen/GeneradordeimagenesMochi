@@ -1152,7 +1152,7 @@ html, body { overflow-x: clip; }
   background: var(--accent);
 }
 
-body.chat-open .chat-fab { opacity: 0; pointer-events: none; transform: scale(.92); }
+body.chat-open .chat-fab { opacity: 0; pointer-events: none; visibility: hidden; transform: scale(.92); }
 
 .chat {
   position: fixed;
@@ -2140,3 +2140,92 @@ body.modal-open { overflow: hidden; }
 /* Quitar adjunto */
 .chat-thumb button { transition: background .16s ease, transform .16s ease; }
 .chat-thumb button:hover { background: var(--danger); transform: scale(1.08); }
+
+/* ============================================================
+   Descarga con formato y compartir
+   ============================================================ */
+.toolbar-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.format-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.format-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: .7rem;
+  font-weight: 650;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+
+.format-chip:hover:not(:disabled) { color: var(--ink-2); }
+
+.format-chip.is-active {
+  background: var(--surface);
+  color: var(--accent-600);
+  box-shadow: var(--shadow);
+}
+
+.format-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(196, 85, 47, .2);
+}
+
+.format-chip:disabled { opacity: .35; cursor: not-allowed; }
+
+/* Lightbox: la imagen cede espacio a la barra de acciones */
+.lb-figure img { max-height: calc(100vh - 230px); }
+
+.lb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lb-actions .format-row {
+  border-color: rgba(255, 255, 255, .22);
+  background: rgba(255, 255, 255, .08);
+}
+
+.lb-actions .format-chip { color: rgba(255, 255, 255, .72); }
+.lb-actions .format-chip:hover:not(:disabled) { color: #fff; }
+
+.lb-actions .format-chip.is-active {
+  background: rgba(255, 255, 255, .18);
+  color: #fff;
+  box-shadow: none;
+}
+
+.lb-btn {
+  padding: 6px 13px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .08);
+  color: #fff;
+  font-size: .74rem;
+  font-weight: 600;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+
+.lb-btn:hover { background: rgba(255, 255, 255, .18); transform: translateY(-1px); }
+
+.lb-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, .35);
+}
+
+@media (max-width: 700px) {
+  .toolbar-actions { width: 100%; justify-content: flex-start; }
+}

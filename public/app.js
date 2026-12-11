@@ -16,6 +16,8 @@
     size: "1024x1024",
     selected: new Set(),
     busy: false,
+    busyDownload: false,
+    format: "png",
     lightbox: -1,
     lastResult: null,
   };
@@ -95,6 +97,277 @@
     const box = $("#status");
     box.textContent = message;
     box.dataset.mode = mode;
+  }
+
+  /* ----------------------------------------------------------
+     Descarga con formato y compartir
+     ---------------------------------------------------------- */
+
+  const FORMATS = {
+    png: { mime: "image/png", ext: "png", label: "PNG" },
+    jpg: { mime: "image/jpeg", ext: "jpg", label: "JPG" },
+    webp: { mime: "image/webp", ext: "webp", label: "WebP" },
+  };
+
+  const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+  let webpSupport = null;
+
+  function canEncodeWebp() {
+    if (webpSupport !== null) return webpSupport;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      webpSupport = canvas.toDataURL("image/webp").indexOf("data:image/webp") === 0;
+    } catch {
+      webpSupport = false;
+    }
+    return webpSupport;
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("No se pudo cargar la imagen"));
+      img.src = src;
+    });
+  }
+
+  function baseName(filename) {
+    return String(filename).replace(/\.[a-z0-9]+$/i, "");
+  }
+
+  function setFormat(format) {
+    if (!FORMATS[format]) return;
+    if (format === "webp" && !canEncodeWebp()) {
+      toast("Tu navegador no puede exportar WebP. Usa PNG o JPG.", "err");
+      return;
+    }
+
+    state.format = format;
+    $$("[data-format]").forEach((chip) => {
+      const on = chip.dataset.format === format;
+      chip.classList.toggle("is-active", on);
+      chip.setAttribute("aria-checked", String(on));
+    });
+  }
+
+  function applyFormatAvailability() {
+    if (canEncodeWebp()) return;
+    $$('[data-format="webp"]').forEach((chip) => {
+      chip.disabled = true;
+      chip.title = "Tu navegador no puede exportar WebP";
+    });
+  }
+
+  async function imageBlob(filename, format) {
+    const response = await fetch(fileUrl(filename));
+    if (!response.ok) throw new Error("No se pudo leer la imagen");
+
+    const original = await response.blob();
+    if (format === "png" && original.type === "image/png") return original;
+
+    const url = URL.createObjectURL(original);
+    try {
+      const img = await loadImage(url);
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("No se pudo convertir la imagen");
+
+      if (format === "jpg") {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      ctx.drawImage(img, 0, 0);
+
+      const converted = await new Promise((resolve) => {
+        canvas.toBlob(resolve, FORMATS[format].mime, 0.9);
+      });
+      if (!converted) throw new Error("No se pudo convertir la imagen");
+      return converted;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  function syncDownloadUI() {
+    const total = state.selected.size;
+    const dl = $("#downloadSelected");
+    const sh = $("#shareSelected");
+    const delSel = $("#deleteSelected");
+    const delAll = $("#deleteAll");
+
+    if (dl) {
+      dl.disabled = total === 0 || state.busyDownload;
+      dl.textContent = state.busyDownload ? "Descargando…" : total ? `Descargar (${total})` : "Descargar";
+    }
+    if (sh) {
+      sh.disabled = total === 0 || state.busyDownload;
+      sh.textContent = total ? `Compartir (${total})` : "Compartir";
+    }
+    if (delSel) delSel.disabled = state.busyDownload || total === 0;
+    if (delAll) delAll.disabled = state.busyDownload || state.items.length === 0;
+  }
+
+  async function downloadMany(filenames, format) {
+    for (let index = 0; index < filenames.length; index += 1) {
+      const blob = await imageBlob(filenames[index], format);
+      saveBlob(blob, `${baseName(filenames[index])}.${FORMATS[format].ext}`);
+      if (index < filenames.length - 1) await wait(320);
+    }
+  }
+
+  async function downloadItems(filenames) {
+    const list = filenames.filter(Boolean);
+    if (!list.length || state.busyDownload) return;
+
+    if (list.length > 10) {
+      const ok = await confirmDialog({
+        title: `¿Descargar ${list.length} imágenes?`,
+        text: "Se guardarán una detrás de otra. El navegador puede pedirte permiso para varias descargas.",
+        okLabel: "Descargar igualmente",
+      });
+      if (!ok) return;
+    }
+
+    const format = FORMATS[state.format] ? state.format : "png";
+    state.busyDownload = true;
+    syncDownloadUI();
+
+    try {
+      await downloadMany(list, format);
+      toast(
+        list.length === 1
+          ? `Descargado en ${FORMATS[format].label}`
+          : `${list.length} imágenes en ${FORMATS[format].label}`
+      );
+    } catch (err) {
+      toast(err.message || "No se pudo descargar", "err");
+    } finally {
+      state.busyDownload = false;
+      syncDownloadUI();
+    }
+  }
+
+  async function shareFallback(files, filenames, format) {
+    if (files.length === 1 && navigator.clipboard && window.ClipboardItem) {
+      try {
+        const png =
+          files[0].type === "image/png"
+            ? files[0]
+            : new File([await imageBlob(filenames[0], "png")], `${baseName(filenames[0])}.png`, {
+                type: "image/png",
+              });
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+        toast("Imagen copiada al portapapeles");
+        return;
+      } catch {
+        /* sin permiso de portapapeles: seguimos con la descarga */
+      }
+    }
+
+    const prompts = filenames.map((file) => {
+      const item = state.items.find((entry) => entry.filename === file);
+      return item && item.prompt ? item.prompt : file;
+    });
+
+    let copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(prompts.join("\n\n"));
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    await downloadMany(filenames, format);
+
+    toast(
+      copied
+        ? "Sin compartir nativo: copié los prompts y descargué las imágenes"
+        : "Sin compartir nativo: descargué las imágenes",
+      copied ? "ok" : "err"
+    );
+  }
+
+  async function shareItems(filenames) {
+    const list = filenames.filter(Boolean);
+    if (!list.length || state.busyDownload) return;
+
+    const format = FORMATS[state.format] ? state.format : "png";
+    state.busyDownload = true;
+    syncDownloadUI();
+
+    const files = [];
+    try {
+      for (const file of list) {
+        const blob = await imageBlob(file, format);
+        files.push(
+          new File([blob], `${baseName(file)}.${FORMATS[format].ext}`, {
+            type: FORMATS[format].mime,
+          })
+        );
+      }
+
+      let canShareFiles = false;
+      if (typeof navigator.share === "function") {
+        if (typeof navigator.canShare !== "function") {
+          canShareFiles = true;
+        } else {
+          try {
+            canShareFiles = navigator.canShare({ files });
+          } catch {
+            canShareFiles = false;
+          }
+        }
+      }
+
+      if (canShareFiles) {
+        await navigator.share({
+          files,
+          title: "Mochi Studio",
+          text:
+            list.length === 1
+              ? "Imagen creada en Mochi Studio"
+              : `${files.length} imágenes creadas en Mochi Studio`,
+        });
+        toast("Compartido");
+        return;
+      }
+
+      await shareFallback(files, list, format);
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (err && err.name === "NotAllowedError") {
+        try {
+          await shareFallback(files, list, format);
+          return;
+        } catch {
+          /* se muestra el aviso genérico */
+        }
+      }
+      toast(err.message || "No se pudo compartir", "err");
+    } finally {
+      state.busyDownload = false;
+      syncDownloadUI();
+    }
   }
 
   /* ----------------------------------------------------------
@@ -211,6 +484,7 @@
     const all = $("#selectAll");
     all.checked = total > 0 && selected === total;
     all.indeterminate = selected > 0 && selected < total;
+    all.disabled = total === 0;
 
     const bulk = $("#deleteSelected");
     bulk.disabled = selected === 0;
@@ -222,6 +496,8 @@
       const box = $(".pick", card);
       if (box) box.checked = on;
     });
+
+    syncDownloadUI();
   }
 
   function renderGallery() {
@@ -260,9 +536,9 @@
               <span class="pick-box" aria-hidden="true"></span>
             </label>
             <div class="card-tools">
-              <a class="tool-btn" href="${url}" download="${file}" title="Descargar" aria-label="Descargar">
+              <button class="tool-btn" type="button" data-act="download" title="Descargar" aria-label="Descargar">
                 <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>
-              </a>
+              </button>
               <button class="tool-btn danger" type="button" data-act="delete" title="Borrar" aria-label="Borrar">
                 <svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg>
               </button>
@@ -305,6 +581,17 @@
 
     const alive = new Set(state.items.map((item) => item.filename));
     state.selected = new Set([...state.selected].filter((file) => alive.has(file)));
+
+    if (state.lastResult && !alive.has(state.lastResult.filename)) {
+      state.lastResult = null;
+      $("#slotA").hidden = true;
+      $("#slotB").hidden = true;
+      $("#resultDownload").hidden = true;
+      $("#resultPrompt").hidden = true;
+      $("#resultImg").removeAttribute("src");
+      $("#resultImgB").removeAttribute("src");
+      $("#resultEmpty").hidden = false;
+    }
 
     renderGallery();
     renderRecent();
@@ -457,7 +744,12 @@
   async function generate() {
     if (state.busy) return;
 
-    const prompt = $("#prompt").value.trim();
+    const area = $("#prompt");
+    if (area.value.length > 900) {
+      area.value = area.value.slice(0, 900);
+      updateCounter();
+    }
+    const prompt = area.value.trim();
     if (!prompt) {
       setStatus("Escribe un prompt para empezar.", "err");
       $("#prompt").focus();
@@ -540,6 +832,12 @@
     const modal = $("#confirmModal");
     const preview = $("#confirmPreview");
 
+    if (!modal.hidden && confirmResolve) {
+      const previous = confirmResolve;
+      confirmResolve = null;
+      previous(false);
+    }
+
     $("#confirmTitle").textContent = title;
     $("#confirmText").textContent = text;
     $("#confirmOk").textContent = okLabel;
@@ -620,8 +918,9 @@
      Asistente
      ---------------------------------------------------------- */
 
-  const chat = { history: [], busy: false, attachments: [] };
+  const chat = { history: [], busy: false, attachments: [], token: 0 };
   const CHAT_MAX_ATTACHMENTS = 5;
+  let attaching = false;
 
   function fileToDataUrl(file, maxSide = 1024, quality = 0.86) {
     return new Promise((resolve, reject) => {
@@ -705,6 +1004,7 @@
   }
 
   async function addChatFiles(fileList) {
+    if (attaching) return;
     const files = Array.from(fileList || []).filter((file) => file && /^image\//i.test(file.type));
     if (!files.length) {
       toast("Eso no es una imagen", "err");
@@ -717,21 +1017,25 @@
       return;
     }
 
-    for (const file of files.slice(0, room)) {
-      try {
-        const dataUrl = await fileToDataUrl(file);
-        chat.attachments.push({
-          id: Math.random().toString(36).slice(2),
-          name: file.name,
-          dataUrl,
-        });
-      } catch (err) {
-        toast(err.message || "No pude leer la imagen", "err");
+    attaching = true;
+    try {
+      for (const file of files.slice(0, room)) {
+        try {
+          const dataUrl = await fileToDataUrl(file);
+          chat.attachments.push({
+            id: Math.random().toString(36).slice(2),
+            name: file.name,
+            dataUrl,
+          });
+        } catch (err) {
+          toast(err.message || "No pude leer la imagen", "err");
+        }
       }
+    } finally {
+      attaching = false;
+      if (files.length > room) toast(`Solo ${CHAT_MAX_ATTACHMENTS} imágenes a la vez`, "err");
+      renderAttachments();
     }
-
-    if (files.length > room) toast(`Solo ${CHAT_MAX_ATTACHMENTS} imágenes a la vez`, "err");
-    renderAttachments();
   }
 
   function chatOpen(open) {
@@ -839,6 +1143,7 @@
   }
 
   async function requestReply(attachmentUrls, typingEl) {
+    const token = chat.token;
     try {
       const data = await api("/api/chat", {
         method: "POST",
@@ -850,6 +1155,7 @@
       });
 
       if (typingEl) typingEl.remove();
+      if (token !== chat.token) return;
       const reply = data && typeof data.reply === "string" ? data.reply.trim() : "";
       if (!reply) throw new Error("El asistente no devolvió texto.");
 
@@ -857,10 +1163,13 @@
       appendMsg("bot", reply);
     } catch (err) {
       if (typingEl) typingEl.remove();
+      if (token !== chat.token) return;
       appendChatError(err.message, attachmentUrls);
     } finally {
-      chat.busy = false;
-      refreshChatSend();
+      if (token === chat.token) {
+        chat.busy = false;
+        refreshChatSend();
+      }
     }
   }
 
@@ -940,6 +1249,7 @@
     $("#chatClose").addEventListener("click", () => chatOpen(false));
 
     $("#chatReset").addEventListener("click", () => {
+      chat.token += 1;
       chat.history = [];
       chat.busy = false;
       chat.attachments = [];
@@ -1006,7 +1316,8 @@
       if (!button) return;
 
       const area = $("#prompt");
-      area.value = button.dataset.prompt || "";
+      area.value = String(button.dataset.prompt || "").slice(0, 900);
+      syncChips();
       updateCounter();
       setView("create");
 
@@ -1049,6 +1360,14 @@
     $("#promptCount").textContent = `${$("#prompt").value.length} / 900`;
   }
 
+  function syncChips() {
+    const value = $("#prompt").value;
+    $$(".chip[data-add]").forEach((chip) => {
+      const text = chip.dataset.add || "";
+      chip.classList.toggle("is-on", Boolean(text) && value.includes(text));
+    });
+  }
+
   function bindEvents() {
     document.addEventListener("click", (event) => {
       const nav = event.target.closest("[data-nav]");
@@ -1068,18 +1387,19 @@
     $("#presetRow").addEventListener("click", (event) => {
       const chip = event.target.closest(".chip");
       if (!chip) return;
-      const area = $("#prompt");
       const text = chip.dataset.add || "";
+      if (!text) return;
+      const area = $("#prompt");
 
       if (area.value.includes(text)) {
         area.value = area.value.split(text).join("").replace(/\s{2,}/g, " ").trimStart();
-        chip.classList.remove("is-on");
       } else {
         area.value = area.value.trim() ? `${area.value.trim()} ${text}` : text;
-        chip.classList.add("is-on");
       }
 
+      area.value = area.value.slice(0, 900);
       area.focus();
+      syncChips();
       updateCounter();
     });
 
@@ -1106,6 +1426,8 @@
 
       if (action.dataset.act === "open") {
         openLightbox(state.items.findIndex((item) => item.filename === card.dataset.file));
+      } else if (action.dataset.act === "download") {
+        downloadItems([card.dataset.file]);
       } else if (action.dataset.act === "delete") {
         event.preventDefault();
         removeItems([card.dataset.file]);
@@ -1133,6 +1455,25 @@
 
     $("#deleteSelected").addEventListener("click", () => {
       removeItems([...state.selected]);
+    });
+
+    document.addEventListener("click", (event) => {
+      const chip = event.target.closest("[data-format]");
+      if (!chip) return;
+      setFormat(chip.dataset.format);
+    });
+
+    $("#downloadSelected").addEventListener("click", () => downloadItems([...state.selected]));
+    $("#shareSelected").addEventListener("click", () => shareItems([...state.selected]));
+
+    $("#lbDownload").addEventListener("click", () => {
+      const item = state.items[state.lightbox];
+      if (item) downloadItems([item.filename]);
+    });
+
+    $("#lbShare").addEventListener("click", () => {
+      const item = state.items[state.lightbox];
+      if (item) shareItems([item.filename]);
     });
 
     $("#deleteAll").addEventListener("click", async () => {
@@ -1242,7 +1583,7 @@
       if (event.key === "Escape") {
         event.preventDefault();
         closeConfirm(false);
-      } else if (event.key === "Enter") {
+      } else if (event.key === "Enter" && document.activeElement === $("#confirmOk")) {
         event.preventDefault();
         closeConfirm(true);
       }
@@ -1291,6 +1632,7 @@
   async function init() {
     bindEvents();
     updateCounter();
+    applyFormatAvailability();
 
     const hash = location.hash.replace("#", "");
     setView(VIEWS.includes(hash) ? hash : "create", false);
@@ -1303,6 +1645,7 @@
     }
 
     refreshGenBtn();
+    syncDownloadUI();
   }
 
   init();

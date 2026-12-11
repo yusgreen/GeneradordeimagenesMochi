@@ -33,6 +33,11 @@ Abre <http://127.0.0.1:8000>.
 | `AGNES_BASE_URL` | `https://apihub.agnes-ai.com/v1` | Endpoint compatible con la API de OpenAI |
 | `AGNES_IMAGE_MODEL` | `agnes-image-2.5-flash` | Modelo de generación de imágenes |
 | `AGNES_CHAT_MODEL` | `agnes-2.5-flash` | Modelo del asistente |
+| `APP_USER` | `mochi` | Usuario de la autenticación básica |
+| `APP_PASSWORD` | — | Contraseña de la autenticación básica. **Obligatoria en Render** |
+| `HOST` | `127.0.0.1` (local) / `0.0.0.0` (Render) | Interfaz de escucha |
+| `ALLOWED_HOSTS` | — | Hosts extra permitidos, separados por coma (dominio propio) |
+| `RENDER_EXTERNAL_HOSTNAME` | — | La define Render automáticamente; se acepta como host |
 
 ---
 
@@ -192,6 +197,8 @@ Tokens en `public/styles.css` (`:root`):
 - Diseñada para **uso local de un solo usuario**: no hay autenticación ni multiusuario.
 - Las claves se guardan **en texto plano** en `data/config.json`; no compartas esa carpeta.
 - El servidor escucha solo en `127.0.0.1` (no accesible desde la red).
+- **Endurecimiento HTTP:** cabeceras de seguridad (CSP, `nosniff`, `X-Frame-Options`), validación de `Host` (anti DNS-rebinding), comprobación de `Origin` en peticiones que modifican estado (anti CSRF), límite de 120 peticiones/min por IP en `/api` y permisos `0600` en `data/config.json` cuando el sistema lo permite.
+- **Anti prompt-injection:** el contenido del usuario se envuelve en `<user_input>`, se eliminan tokens de rol falsos (`<system>`, `[INST]`, `<|...|>`), se detectan intentos de manipulación para reforzar las reglas y se redactan claves en las respuestas.
 - El historial del chat vive en memoria del navegador; las imágenes y claves, en disco.
 - No hay tests automatizados ni linting configurado.
 - Si el modelo de chat no existe, el error indica definir `AGNES_CHAT_MODEL` con el nombre correcto.
@@ -204,3 +211,16 @@ Tokens en `public/styles.css` (`:root`):
 | “El modelo tardó demasiado…” | Timeout de 180 s (imagen) o 90 s (chat) |
 | “El modelo no devolvió ninguna imagen.” | Respuesta vacía del proveedor |
 | La galería aparece vacía tras mover archivos | `metadata.json` apunta a archivos inexistentes; se limpia solo al recargar |
+
+---
+
+## 10. Despliegue en Render
+
+1. Crea un **Web Service** apuntando a este repositorio.
+2. Build Command: `npm install` · Start Command: `npm start` (o `npm run build && npm start`).
+3. Define la variable **`APP_PASSWORD`** (y opcionalmente `APP_USER`). Sin ella, el servidor **no arranca** cuando detecta Render. Configura el **Health Check Path** en `/healthz`.
+4. El servidor escucha en `0.0.0.0` y usa el `PORT` que inyecta Render; `trust proxy` se activa automáticamente.
+5. Si usas un dominio propio, añádelo en `ALLOWED_HOSTS` (separado por comas).
+6. **Debes añadir la clave de Agnes** en Configuración tras cada despliegue, o crear un **disco persistente** para `data/` y `outputs/`: el sistema de archivos de Render es efímero y se borra en cada redeploy. Sin disco persistente se pierden claves e imágenes.
+
+La app queda protegida con autenticación básica; el navegador pedirá usuario y contraseña al abrirla.
