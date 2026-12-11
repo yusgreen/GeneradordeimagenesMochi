@@ -9,7 +9,7 @@
 > ### 🚀 Demo en vivo
 > **https://generadordeimagenesmochi.onrender.com**
 >
-> **Contraseña de acceso:** `@Mochi2026`
+> **Contraseña de acceso:** `@mochi2026`
 >
 > El plan gratuito duerme el servicio tras unos minutos de inactividad: el primer acceso puede tardar ~30 s.
 
@@ -365,7 +365,7 @@ Tokens definidos en `public/styles.css` (`:root`):
    - **Start Command:** `node dist/server.js`
    - **Health Check Path:** `/healthz`
 4. Añade las variables de entorno:
-   - `APP_PASSWORD` (**obligatoria**; en este despliegue de demo: `@Mochi2026`).
+   - `APP_PASSWORD` (**obligatoria**; en este despliegue de demo: `@mochi2026`).
    - `APP_USER` (opcional, por defecto `mochi`).
    - `AGNES_API_KEY` (**recomendada**: tu clave `sk-…`; así sobrevive a los redeploys sin disco persistente).
    - `ALLOWED_HOSTS` si usas un dominio propio.
