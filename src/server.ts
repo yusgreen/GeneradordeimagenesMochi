@@ -13,6 +13,7 @@ const PUBLIC_DIR = path.join(BASE_DIR, "public");
 const DATA_DIR = path.join(BASE_DIR, "data");
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 const META_FILE = path.join(OUTPUTS_DIR, "metadata.json");
+const LOGIN_FILE = path.join(PUBLIC_DIR, "login.html");
 const LEGACY_KEY_FILE = path.join(BASE_DIR, "test_imagen.py");
 
 const BASE_URL = (process.env.AGNES_BASE_URL || "https://apihub.agnes-ai.com/v1").replace(/\/+$/, "");
@@ -611,6 +612,84 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+/* ---------- sesión (cookie firmada) ---------- */
+
+const SESSION_COOKIE = "mochi_session";
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_SECRET = crypto
+  .createHash("sha256")
+  .update(`mochi-session:${process.env.SESSION_SECRET || APP_PASSWORD || "dev"}`)
+  .digest();
+
+function readCookie(req: Request, name: string): string {
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) {
+    const index = part.indexOf("=");
+    if (index === -1) continue;
+    if (part.slice(0, index).trim() === name) {
+      return decodeURIComponent(part.slice(index + 1).trim());
+    }
+  }
+  return "";
+}
+
+function signSession(exp: number): string {
+  return crypto.createHmac("sha256", SESSION_SECRET).update(String(exp)).digest("hex");
+}
+
+function makeSession(): string {
+  const exp = Date.now() + SESSION_TTL_MS;
+  return `${exp}.${signSession(exp)}`;
+}
+
+function validSession(token: string): boolean {
+  const [expRaw, sig] = token.split(".");
+  const exp = Number(expRaw);
+  if (!exp || !sig || exp < Date.now()) return false;
+  return safeEqual(sig, signSession(exp));
+}
+
+function basicCredentials(req: Request): { user: string; pass: string } | null {
+  const header = req.headers.authorization || "";
+  const [scheme, encoded] = header.split(" ");
+  if (scheme !== "Basic" || !encoded) return null;
+  let decoded = "";
+  try {
+    decoded = Buffer.from(encoded, "base64").toString("utf-8");
+  } catch {
+    return null;
+  }
+  const sep = decoded.indexOf(":");
+  if (sep < 0) return null;
+  return { user: decoded.slice(0, sep), pass: decoded.slice(sep + 1) };
+}
+
+function isAuthorized(req: Request): boolean {
+  if (validSession(readCookie(req, SESSION_COOKIE))) return true;
+  const basic = basicCredentials(req);
+  return Boolean(basic && safeEqual(basic.user, APP_USER) && safeEqual(basic.pass, APP_PASSWORD));
+}
+
+const LOGIN_WINDOW_MS = 10 * 60_000;
+const LOGIN_MAX_ATTEMPTS = 10;
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function loginBlocked(ip: string): boolean {
+  const entry = loginAttempts.get(ip);
+  if (!entry || Date.now() >= entry.resetAt) return false;
+  return entry.count >= LOGIN_MAX_ATTEMPTS;
+}
+
+function noteLoginFailure(ip: string): void {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    return;
+  }
+  entry.count += 1;
+}
+
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", IS_RENDER ? 1 : false);
@@ -645,25 +724,85 @@ app.get("/healthz", (_req: Request, res: Response) => {
   res.status(200).json({ ok: true });
 });
 
-// Autenticación básica: obligatoria en Render (ver comprobación de arranque).
+/* ---------- inicio de sesión ---------- */
+
+function renderLogin(message = ""): string {
+  let html = "";
+  try {
+    html = fs.readFileSync(LOGIN_FILE, "utf-8");
+  } catch {
+    return '<!doctype html><meta charset="utf-8"><title>Entrar</title><form method="post" action="/login"><input type="password" name="password" autofocus><button>Entrar</button></form>';
+  }
+  return html.replace(
+    "<!--ERROR-->",
+    message ? `<p class="error" role="alert">${message}</p>` : ""
+  );
+}
+
+app.get("/login", (req: Request, res: Response) => {
+  if (!APP_PASSWORD || validSession(readCookie(req, SESSION_COOKIE))) {
+    res.redirect("/");
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.type("html").send(renderLogin(req.query.e === "1" ? "Contraseña incorrecta. Inténtalo de nuevo." : ""));
+});
+
+app.post(
+  "/login",
+  express.urlencoded({ extended: false, limit: "64kb" }),
+  (req: Request<{}, {}, { password?: string; user?: string }>, res: Response) => {
+    if (!APP_PASSWORD) {
+      res.redirect("/");
+      return;
+    }
+    const ip = req.ip || "local";
+    if (loginBlocked(ip)) {
+      res.setHeader("Cache-Control", "no-store");
+      res
+        .status(429)
+        .type("html")
+        .send(renderLogin("Demasiados intentos fallidos. Espera unos minutos."));
+      return;
+    }
+
+    const password = String(req.body?.password || "");
+    const user = String(req.body?.user || APP_USER).trim() || APP_USER;
+
+    if (safeEqual(user, APP_USER) && safeEqual(password, APP_PASSWORD)) {
+      loginAttempts.delete(ip);
+      res.cookie(SESSION_COOKIE, makeSession(), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: IS_RENDER,
+        maxAge: SESSION_TTL_MS,
+        path: "/",
+      });
+      res.redirect("/");
+      return;
+    }
+
+    noteLoginFailure(ip);
+    res.redirect(303, "/login?e=1");
+  }
+);
+
+app.get("/logout", (_req: Request, res: Response) => {
+  res.clearCookie(SESSION_COOKIE, { path: "/" });
+  res.redirect("/login");
+});
+
+// Autenticación: cookie de sesión (login) o Basic Auth (API). Obligatoria en Render.
 if (APP_PASSWORD) {
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const header = req.headers.authorization || "";
-    const [scheme, encoded] = header.split(" ");
-    if (scheme === "Basic" && encoded) {
-      let decoded = "";
-      try {
-        decoded = Buffer.from(encoded, "base64").toString("utf-8");
-      } catch {
-        decoded = "";
-      }
-      const sep = decoded.indexOf(":");
-      const user = sep >= 0 ? decoded.slice(0, sep) : "";
-      const pass = sep >= 0 ? decoded.slice(sep + 1) : "";
-      if (safeEqual(user, APP_USER) && safeEqual(pass, APP_PASSWORD)) {
-        next();
-        return;
-      }
+    if (isAuthorized(req)) {
+      next();
+      return;
+    }
+    const acceptsHtml = String(req.headers.accept || "").includes("text/html");
+    if (req.method === "GET" && acceptsHtml) {
+      res.redirect(302, "/login");
+      return;
     }
     res.setHeader("WWW-Authenticate", 'Basic realm="Mochi", charset="UTF-8"');
     res.status(401).json({ detail: "Autenticación requerida." });

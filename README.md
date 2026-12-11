@@ -251,7 +251,7 @@ Todas las rutas devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 
 Mochi está diseñado para exponerse en internet sin filtrar credenciales:
 
-- **Autenticación básica** con comparación en tiempo constante (`crypto.timingSafeEqual`). Obligatoria en Render.
+- **Autenticación:** pantalla de login propia (`/login`) con cookie de sesión firmada (HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, 7 días) y Basic Auth para clientes de API; máximo 10 intentos cada 10 minutos por IP. Obligatoria en Render.
 - **Claves fuera del cliente:** el navegador solo recibe una vista enmascarada; el servidor actúa como proxy.
 - **Cabeceras de seguridad:** CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, COOP/CORP y HSTS.
 - **Anti DNS-rebinding:** validación de `Host` contra una lista de hosts permitidos.
@@ -362,7 +362,7 @@ Tokens definidos en `public/styles.css` (`:root`):
    - `APP_USER` (opcional, por defecto `mochi`).
    - `AGNES_API_KEY` (**recomendada**: tu clave `sk-…`; así sobrevive a los redeploys sin disco persistente).
    - `ALLOWED_HOSTS` si usas un dominio propio.
-5. Crea el servicio y espera a **Live**. El navegador pedirá usuario y contraseña.
+5. Crea el servicio y espera a **Live**. Abre la URL e introduce la contraseña (`APP_PASSWORD`) en la pantalla de login; la sesión dura 7 días.
 6. Entra en **Configuración**: si definiste `AGNES_API_KEY`, la verás como *Variable de entorno* (no editable desde la app); si no, añade tu clave manualmente.
 
 > **Persistencia:** en el plan gratuito el sistema de archivos es efímero. Para conservar claves e imágenes entre despliegues, usa un plan con disco persistente y móntalo en `/opt/render/project/src/data` y `/opt/render/project/src/outputs`.
