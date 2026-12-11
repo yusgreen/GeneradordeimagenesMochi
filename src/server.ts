@@ -37,6 +37,8 @@ const APP_PASSWORD = (process.env.APP_PASSWORD || "").trim();
 // funciona como predeterminada (útil en Render, donde el disco es efímero).
 const ENV_API_KEY = (process.env.AGNES_API_KEY || "").trim();
 const ENV_KEY_ID = "env";
+const PROBE_PROMPT =
+  "Prueba de conexión de Mochi: un círculo naranja plano sobre fondo blanco, minimalista.";
 
 const SYSTEM_PROMPT = `Eres Mochi, el asistente creativo del estudio de imágenes "Mochi". Vives dentro de la propia aplicación.
 
@@ -334,6 +336,123 @@ function resolveKeyById(keyId?: string): ApiKeyEntry {
     return found;
   }
   return cfg.keys.find((k) => k.isDefault) || cfg.keys[0];
+}
+
+type KeyProbe = {
+  auth: "ok" | "invalid" | "unknown";
+  images: "ok" | "missing" | "unknown";
+  models: string[];
+  modelFound: boolean | null;
+  generated?: boolean;
+  message: string;
+};
+
+/**
+ * Comprueba si una clave es válida y si el proveedor expone un endpoint de
+ * generación de imágenes compatible con OpenAI. Sin `deep`, no genera nada:
+ * usa /models y una petición inválida a /images/generations (prompt vacío).
+ * Con `deep`, genera una imagen real de prueba y valida sus bytes.
+ */
+async function probeProvider(apiKey: string, deep = false): Promise<KeyProbe> {
+  const result: KeyProbe = {
+    auth: "unknown",
+    images: "unknown",
+    models: [],
+    modelFound: null,
+    message: "",
+  };
+  const headers = { Authorization: `Bearer ${apiKey}` };
+
+  try {
+    const res = await fetch(`${BASE_URL}/models`, {
+      headers,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.ok) {
+      result.auth = "ok";
+      const body = (await res.json().catch(() => null)) as {
+        data?: Array<{ id?: unknown }>;
+      } | null;
+      const ids = Array.isArray(body?.data)
+        ? body.data.map((m) => (typeof m?.id === "string" ? m.id : "")).filter(Boolean)
+        : [];
+      result.models = ids.slice(0, 40);
+      result.modelFound = ids.length ? ids.includes(IMAGE_MODEL) : null;
+    } else if (res.status === 401 || res.status === 403) {
+      result.auth = "invalid";
+    }
+  } catch {
+    /* sin /models: se decide con la prueba de imágenes */
+  }
+
+  if (result.auth === "invalid") {
+    result.message = "La clave no es válida: el proveedor la rechazó (401/403).";
+    return result;
+  }
+
+  try {
+    const res = await fetch(`${BASE_URL}/images/generations`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: IMAGE_MODEL, prompt: "", size: "1024x1024", n: 1 }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await res.text();
+
+    if (res.status === 401 || res.status === 403) {
+      result.auth = "invalid";
+    } else if (res.status === 404 || res.status === 405) {
+      result.images = "missing";
+    } else if ([200, 400, 422].includes(res.status)) {
+      result.images = "ok";
+    } else if (res.status !== 429 && /image|prompt|model/i.test(text)) {
+      result.images = "ok";
+    }
+  } catch {
+    result.images = "unknown";
+  }
+
+  if (result.auth === "invalid") {
+    result.message = "La clave no es válida: el proveedor la rechazó (401/403).";
+  } else if (result.images === "missing") {
+    result.message =
+      "El proveedor responde, pero no expone un endpoint de imágenes compatible con OpenAI.";
+  } else if (result.images === "ok" && result.auth === "ok") {
+    result.message =
+      result.modelFound === false
+        ? `Compatible: clave válida y generación de imágenes disponible, aunque el modelo «${IMAGE_MODEL}» no aparece en /models.`
+        : "Compatible: clave válida y generación de imágenes disponible.";
+  } else if (result.images === "ok") {
+    result.message = "El endpoint de imágenes responde, pero no se pudo verificar la clave con /models.";
+  } else {
+    result.message = "No se pudo verificar. Revisa AGNES_BASE_URL y la conexión.";
+  }
+
+  if (!deep || result.auth === "invalid" || result.images === "missing") {
+    return result;
+  }
+
+  // Prueba real: genera una imagen, valida el formato y la descarta (no se guarda).
+  try {
+    const images = await callImageApi(apiKey, PROBE_PROMPT, "1024x1024", 1);
+    const first = images[0];
+    if (!first) throw new Error("respuesta sin imagen");
+    const buffer = await imageToBuffer(first);
+    result.generated = true;
+    result.images = "ok";
+    result.message = `Verificado: la clave funciona y generó una imagen de prueba (${Math.max(
+      1,
+      Math.round(buffer.length / 1024)
+    )} KB · ${IMAGE_MODEL}).`;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "error desconocido";
+    result.generated = false;
+    result.message = shortText(
+      `La clave parece válida, pero la generación falló: ${redactSecrets(detail, apiKey)}`,
+      300
+    );
+  }
+  return result;
 }
 
 /* ------------------------------------------------------------------ */
@@ -692,6 +811,21 @@ app.delete("/api/keys/:id", (req: Request<{ id: string }>, res: Response) => {
 });
 
 /* ---- imágenes ---- */
+
+app.post(
+  "/api/keys/:id/test",
+  concurrencyLimit("probe", 3),
+  async (req: Request<{ id: string }, {}, { generate?: boolean }>, res: Response) => {
+    try {
+      const entry = visibleConfig().keys.find((k) => k.id === req.params.id);
+      if (!entry) throw new HttpError(404, "Clave no encontrada.");
+      const probe = await probeProvider(entry.key, Boolean(req.body && req.body.generate));
+      res.json(probe);
+    } catch (err) {
+      sendError(res, err, "No se pudo verificar la clave");
+    }
+  }
+);
 
 app.get("/api/items", (_req: Request, res: Response) => {
   const items = loadMeta().filter(

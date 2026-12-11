@@ -163,6 +163,10 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 
 > Crea un archivo `.env` solo para desarrollo local. En Render configura las variables en el panel; **nunca** subas secretos al repositorio.
 
+### Compatibilidad con otros proveedores
+
+Mochi habla el protocolo **OpenAI-compatible** (`/images/generations` y `/chat/completions` con `Authorization: Bearer`). Para usar otro proveedor, cambia `AGNES_BASE_URL` y los modelos; las respuestas de imagen pueden venir como `b64_json` o `url`. Los tamaños admitidos son `1024x1024`, `1536x1024` y `1024x1536`. Usa el botón **Probar** de Configuración para comprobarlo antes de generar.
+
 ---
 
 ## Uso de la aplicación
@@ -192,6 +196,7 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 - Añadir clave con etiqueta (máx. 40 caracteres) y valor (`sk-…`, mínimo 12).
 - Lista enmascarada (`••••••••abcd`), marca de predeterminada y reasignación automática.
 - Límite de **20 claves** y control de duplicados.
+- Botón **Probar** en cada clave: en dos fases. Primero verifica validez y compatibilidad con OpenAI (gratis, no genera nada); después ofrece una **prueba real** que genera una imagen de descarte para confirmar que funciona.
 - La clave completa **nunca** se envía al navegador.
 
 ### Asistente Mochi
@@ -218,6 +223,7 @@ Todas las rutas devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 | `PATCH` | `/api/keys/:id` | Renombra (`label`) |
 | `POST` | `/api/keys/:id/default` | Marca como predeterminada |
 | `DELETE` | `/api/keys/:id` | Elimina |
+| `POST` | `/api/keys/:id/test` | Verifica validez y compatibilidad (`{ generate: true }` hace una prueba real) |
 
 ### Imágenes y galería
 

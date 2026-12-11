@@ -457,6 +457,7 @@
           <div class="key-value">${esc(key.preview)}</div>
         </div>
         <div class="key-actions">
+          <button class="btn-ghost" type="button" data-act="test">Probar</button>
           ${
             key.id === "env"
               ? '<span class="badge">Variable de entorno</span>'
@@ -1551,6 +1552,35 @@
       button.disabled = true;
 
       try {
+        if (action === "test") {
+          const quick = await api(`/api/keys/${encodeURIComponent(id)}/test`, { method: "POST" });
+          if (quick.auth === "invalid" || quick.images === "missing") {
+            toast(quick.message, "err");
+            button.disabled = false;
+            return;
+          }
+
+          const deep = await confirmDialog({
+            title: "¿Hacer una prueba real?",
+            text: `${quick.message} ¿Genero una imagen de prueba para confirmar que funciona? Puede consumir créditos y tarda unos segundos.`,
+            okLabel: "Generar prueba",
+            cancelLabel: "Ahora no",
+          });
+          if (!deep) {
+            toast(quick.message);
+            button.disabled = false;
+            return;
+          }
+
+          toast("Generando imagen de prueba…");
+          const full = await api(`/api/keys/${encodeURIComponent(id)}/test`, {
+            method: "POST",
+            body: JSON.stringify({ generate: true }),
+          });
+          toast(full.message, full.generated ? "ok" : "err");
+          button.disabled = false;
+          return;
+        }
         if (action === "default") {
           await api(`/api/keys/${encodeURIComponent(id)}/default`, { method: "POST" });
           toast("Clave predeterminada actualizada");
