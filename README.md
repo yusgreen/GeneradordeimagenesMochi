@@ -58,7 +58,7 @@ Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el n
 - **Tipo:** aplicación web de un solo usuario (portfolio).
 - **Objetivo:** demostrar una arquitectura full-stack limpia, tipada y segura sin depender de frameworks de frontend ni de una base de datos.
 - **Almacenamiento:** archivos JSON y PNG en disco.
-- **Despliegue:** local en `127.0.0.1` y público en Render con autenticación básica.
+- **Despliegue:** local en `127.0.0.1` y público en Render con login propio (cookie de sesión) y Basic Auth para la API.
 
 ---
 
@@ -82,7 +82,7 @@ Mochi es una SPA de una sola página que actúa como **proxy seguro** entre el n
 | Lenguaje | TypeScript 5 (modo `strict`) | Ejecutado con `tsx` en desarrollo; compilado a `dist/` en producción |
 | Frontend | HTML5 + CSS3 + JavaScript vanilla | Sin frameworks ni paso de build |
 | Datos | Sistema de archivos (JSON/PNG) | Escrituras atómicas, sin base de datos |
-| Despliegue | Render | `0.0.0.0`, `PORT` dinámico, `trust proxy` y Basic Auth |
+| Despliegue | Render | `0.0.0.0`, `PORT` dinámico, `trust proxy` y login con cookie |
 
 ---
 
@@ -93,7 +93,7 @@ Navegador (SPA vanilla)
         │  fetch JSON (misma origen)
         ▼
 Express + TypeScript (src/server.ts)
-        ├─ Autenticación básica + cabeceras de seguridad
+        ├─ Login con cookie firmada + cabeceras de seguridad
         ├─ API de claves / imágenes / galería / chat
         ├─ Persistencia atómica en data/ y outputs/
         └─ Proxy a la API de Agnes (clave solo en servidor)
@@ -121,8 +121,10 @@ GeneradordeimagenesMochi/
 │   └── server.ts          # API Express, seguridad, persistencia y proxy a Agnes
 ├── public/
 │   ├── index.html         # SPA: vistas, asistente, lightbox y modales
+│   ├── login.html         # pantalla de acceso (HTML + CSS propios)
 │   ├── app.js             # lógica de la interfaz
 │   └── styles.css         # tokens de diseño y estilos
+├── docs/                  # capturas usadas por este README
 ├── data/                  # gitignored · claves de API (config.json)
 ├── outputs/               # gitignored · imágenes y metadata.json
 ├── dist/                  # gitignored · salida de tsc
@@ -175,8 +177,9 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 | `AGNES_IMAGE_MODEL` | `agnes-image-2.5-flash` | Modelo de imágenes |
 | `AGNES_CHAT_MODEL` | `agnes-2.5-flash` | Modelo del asistente |
 | `AGNES_API_KEY` | — | Clave de Agnes por variable de entorno: no se guarda en disco y actúa como predeterminada |
-| `APP_USER` | `mochi` | Usuario de la autenticación básica |
-| `APP_PASSWORD` | — | Contraseña de Basic Auth. **Obligatoria en Render** |
+| `APP_USER` | `mochi` | Usuario de Basic Auth (el login web solo pide contraseña) |
+| `APP_PASSWORD` | — | Contraseña del login y de Basic Auth. **Obligatoria en Render** |
+| `SESSION_SECRET` | valor de `APP_PASSWORD` | Secreto con el que se firman las cookies de sesión |
 | `ALLOWED_HOSTS` | — | Hosts adicionales permitidos, separados por coma |
 | `RENDER_EXTERNAL_HOSTNAME` | — | Definida por Render; se acepta automáticamente |
 
@@ -231,7 +234,15 @@ Mochi habla el protocolo **OpenAI-compatible** (`/images/generations` y `/chat/c
 
 ## API HTTP
 
-Todas las rutas devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
+Las rutas de la API devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
+
+### Sesión
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `GET` | `/login` | Formulario de acceso (HTML) |
+| `POST` | `/login` | `password` → cookie de sesión firmada (7 días) |
+| `GET` | `/logout` | Borra la sesión y vuelve al login |
 
 ### Claves
 
@@ -262,7 +273,7 @@ Todas las rutas devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 | `POST` | `/api/chat` | `messages`, `keyId`, `attachments` → `{ reply, model }` |
 | `GET` | `/healthz` | Comprobación de salud (sin autenticación) |
 
-**Códigos de estado:** `400` petición inválida · `401`/`403` autenticación u origen · `404` no encontrado · `409` duplicado · `413` cuerpo demasiado grande · `429` límite de peticiones · `502`/`504` fallo del proveedor.
+**Códigos de estado:** `302` redirección al login (navegación sin sesión) · `400` petición inválida · `401`/`403` autenticación u origen · `404` no encontrado · `409` duplicado · `413` cuerpo demasiado grande · `429` límite de peticiones o intentos de login · `502`/`504` fallo del proveedor · `503` cola del proveedor saturada.
 
 ---
 
@@ -401,11 +412,14 @@ Alternativa de desarrollo en Render: **Build** `npm install` · **Start** `npm s
 | La galería aparece vacía tras mover archivos | `metadata.json` apunta a archivos que ya no existen |
 | El servidor no arranca en Render | Falta `APP_PASSWORD` |
 | Error por `tsx` en Render | Usa el build con `--include=dev` o el comando `node dist/server.js` |
+| El navegador muestra `{"detail":"Autenticación requerida."}` | Sesión caducada o cookies bloqueadas: abre `/login` e introduce la contraseña |
+| La contraseña no funciona | `APP_PASSWORD` cambió en Render (cuida mayúsculas y espacios) |
+| La galería se vacía sola | Plan Free: el disco es efímero y se borra en cada redeploy |
 
 ---
 
 ## Autor
 
-Desarrollado por [@yusgreen](https://github.com/yusgreen).
+Desarrollado por **Angel Pereda** ([@yusgreen](https://github.com/yusgreen)).
 
 Proyecto personal con fines de portfolio. No se incluye una licencia de código abierto; consulta al autor antes de reutilizarlo.
