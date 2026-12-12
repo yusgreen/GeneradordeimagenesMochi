@@ -184,7 +184,7 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 | `AGNES_API_KEY` | — | Clave de Agnes por variable de entorno: no se guarda en disco y actúa como predeterminada |
 | `APP_USER` | `mochi` | Usuario de Basic Auth (el login web solo pide contraseña) |
 | `APP_PASSWORD` | — | Si está definida, activa el login y Basic Auth; si se deja vacía, la app abre en **modo público** |
-| `SESSION_SECRET` | aleatorio por arranque | Firma las cookies de sesión y anonimiza las IP de los cupos. Recomendada en producción |
+| `SESSION_SECRET` | aleatorio por arranque | Opcional. Firma las cookies y hashea las IP de los cupos; sin ella, el cupo por IP se reinicia en cada arranque |
 | `DAILY_IMAGE_LIMIT` | `30` | Imágenes por día en total (`0` desactiva el límite) |
 | `IP_IMAGE_LIMIT` | `5` | Imágenes por día y por IP (`0` desactiva el límite) |
 | `DAILY_CHAT_LIMIT` | `60` | Consultas al asistente por día en total (`0` desactiva el límite) |
@@ -226,6 +226,7 @@ Mochi habla el protocolo **compatible con OpenAI** (`/images/generations` y `/ch
 - Los contadores viven en `data/usage.json` (últimos 14 días). La IP se guarda **hasheada**: sirve para contar, no para identificar.
 - Al agotarse, la API responde `429` con un mensaje claro; el cupo se reinicia a medianoche UTC.
 - Los cuatro límites se ajustan con variables de entorno y `0` desactiva el que no interese.
+- `SESSION_SECRET` es opcional: sin ella, el cupo global se mantiene pero el recuento por IP se reinicia con cada arranque del servidor.
 
 ### Galería
 
@@ -439,7 +440,7 @@ Tokens definidos en `public/styles.css` (`:root`):
    - **Health Check Path:** `/healthz`
 4. Añade las variables de entorno:
    - `AGNES_API_KEY` (**obligatoria** en modo público: tu clave `sk-…`; así sobrevive a los redespliegues sin disco persistente).
-   - `SESSION_SECRET` (recomendada): secreto estable para firmar sesiones y hashear las IP.
+   - `SESSION_SECRET` (**opcional**): si la defines, el cupo por IP se mantiene entre reinicios; el límite global no depende de ella.
    - `APP_PASSWORD` (**opcional**): si la defines, la demo pide contraseña; si la dejas vacía o la eliminas, abre al público.
    - `DAILY_IMAGE_LIMIT` / `IP_IMAGE_LIMIT` / `DAILY_CHAT_LIMIT` / `IP_CHAT_LIMIT` para ajustar los cupos.
    - `ALLOWED_HOSTS` si usas un dominio propio.
