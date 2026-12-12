@@ -28,6 +28,17 @@ const SAFE_OUTPUT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif|avif)
 const MAX_KEYS = 20;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
+// Cupos diarios: 0 desactiva el límite correspondiente.
+const DAILY_IMAGE_LIMIT = envLimit("DAILY_IMAGE_LIMIT", 30);
+const IP_IMAGE_LIMIT = envLimit("IP_IMAGE_LIMIT", 5);
+const DAILY_CHAT_LIMIT = envLimit("DAILY_CHAT_LIMIT", 60);
+const IP_CHAT_LIMIT = envLimit("IP_CHAT_LIMIT", 10);
+
+function envLimit(name: string, fallback: number): number {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : fallback;
+}
+
 const CHAT_MODEL = process.env.AGNES_CHAT_MODEL || "agnes-2.5-flash";
 const CHAT_MAX_MESSAGES = 12;
 
@@ -618,7 +629,11 @@ const SESSION_COOKIE = "mochi_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SESSION_SECRET = crypto
   .createHash("sha256")
-  .update(`mochi-session:${process.env.SESSION_SECRET || APP_PASSWORD || "dev"}`)
+  .update(
+    `mochi-session:${
+      process.env.SESSION_SECRET || APP_PASSWORD || crypto.randomBytes(32).toString("hex")
+    }`
+  )
   .digest();
 
 function readCookie(req: Request, name: string): string {
@@ -648,6 +663,156 @@ function validSession(token: string): boolean {
   if (!exp || !sig || exp < Date.now()) return false;
   return safeEqual(sig, signSession(exp));
 }
+
+/* ---------- cupos de uso diario ---------- */
+
+const USAGE_FILE = path.join(DATA_DIR, "usage.json");
+const USAGE_KEEP_DAYS = 14;
+
+interface UsageBucket {
+  images: number;
+  chats: number;
+}
+
+interface UsageDay extends UsageBucket {
+  ips: Record<string, UsageBucket>;
+}
+
+interface UsageStore {
+  days: Record<string, UsageDay>;
+}
+
+type QuotaKind = "images" | "chats";
+
+let usageCache: UsageStore | null = null;
+
+function todayKey(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function emptyDay(): UsageDay {
+  return { images: 0, chats: 0, ips: {} };
+}
+
+function loadUsage(): UsageStore {
+  if (usageCache) return usageCache;
+
+  let store: UsageStore = { days: {} };
+  if (fs.existsSync(USAGE_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(USAGE_FILE, "utf-8")) as Partial<UsageStore>;
+      if (parsed && typeof parsed === "object" && parsed.days && typeof parsed.days === "object") {
+        store = { days: parsed.days as Record<string, UsageDay> };
+      }
+    } catch {
+      backupCorruptFile(USAGE_FILE);
+      store = { days: {} };
+    }
+  }
+
+  // Conserva solo los últimos días para que el archivo no crezca sin control.
+  const cutoff = todayKey(Date.now() - USAGE_KEEP_DAYS * 24 * 60 * 60 * 1000);
+  for (const key of Object.keys(store.days)) {
+    if (key < cutoff) delete store.days[key];
+  }
+
+  usageCache = store;
+  return store;
+}
+
+function usageToday(): UsageDay {
+  const store = loadUsage();
+  const key = todayKey();
+  if (!store.days[key]) store.days[key] = emptyDay();
+  return store.days[key];
+}
+
+function saveUsage(): void {
+  try {
+    writeJsonAtomic(USAGE_FILE, loadUsage());
+  } catch (err) {
+    console.warn("No se pudo guardar el uso diario:", (err as Error).message);
+  }
+}
+
+// La IP se guarda hasheada: sirve para contar, no para identificar a nadie.
+function ipKey(req: Request): string {
+  const ip = (req.ip || "local").trim();
+  return crypto.createHmac("sha256", SESSION_SECRET).update(ip).digest("hex").slice(0, 16);
+}
+
+function quotaLimits(kind: QuotaKind): { daily: number; ip: number } {
+  return kind === "images"
+    ? { daily: DAILY_IMAGE_LIMIT, ip: IP_IMAGE_LIMIT }
+    : { daily: DAILY_CHAT_LIMIT, ip: IP_CHAT_LIMIT };
+}
+
+function quotaWord(kind: QuotaKind): string {
+  return kind === "images" ? "imágenes" : "consultas al asistente";
+}
+
+function quotaCheck(req: Request, kind: QuotaKind): void {
+  const { daily, ip } = quotaLimits(kind);
+  if (!daily && !ip) return;
+
+  const day = usageToday();
+  const mine = day.ips[ipKey(req)] || { images: 0, chats: 0 };
+
+  if (daily > 0 && day[kind] >= daily) {
+    throw new HttpError(
+      429,
+      `El cupo diario de ${quotaWord(kind)} está agotado (${daily}). Vuelve mañana.`
+    );
+  }
+  if (ip > 0 && mine[kind] >= ip) {
+    throw new HttpError(
+      429,
+      `Has alcanzado tu límite de ${quotaWord(kind)} por hoy (${ip}). Vuelve mañana.`
+    );
+  }
+}
+
+function quotaConsume(req: Request, kind: QuotaKind, amount = 1): void {
+  const units = Math.max(1, Math.floor(amount) || 1);
+  const day = usageToday();
+  const id = ipKey(req);
+  const mine = day.ips[id] || (day.ips[id] = { images: 0, chats: 0 });
+
+  day[kind] += units;
+  mine[kind] += units;
+  saveUsage();
+}
+
+function remainingFor(used: number, usedByIp: number, daily: number, ip: number): number | null {
+  const caps: number[] = [];
+  if (daily > 0) caps.push(daily - used);
+  if (ip > 0) caps.push(ip - usedByIp);
+  if (!caps.length) return null;
+  return Math.max(0, Math.min(...caps));
+}
+
+function quotaSnapshot(req: Request) {
+  const day = usageToday();
+  const mine = day.ips[ipKey(req)] || { images: 0, chats: 0 };
+
+  return {
+    authRequired: Boolean(APP_PASSWORD),
+    settingsEditable: !APP_PASSWORD,
+    limits: {
+      images: { daily: DAILY_IMAGE_LIMIT, ip: IP_IMAGE_LIMIT },
+      chats: { daily: DAILY_CHAT_LIMIT, ip: IP_CHAT_LIMIT },
+    },
+    usage: {
+      images: { today: day.images, ip: mine.images },
+      chats: { today: day.chats, ip: mine.chats },
+    },
+    remaining: {
+      images: remainingFor(day.images, mine.images, DAILY_IMAGE_LIMIT, IP_IMAGE_LIMIT),
+      chats: remainingFor(day.chats, mine.chats, DAILY_CHAT_LIMIT, IP_CHAT_LIMIT),
+    },
+  };
+}
+
 
 function basicCredentials(req: Request): { user: string; pass: string } | null {
   const header = req.headers.authorization || "";
@@ -850,6 +1015,25 @@ app.use(express.static(PUBLIC_DIR));
 app.get("/", (_req: Request, res: Response) => {
   res.sendFile(path.join(PUBLIC_DIR, "index.html"));
 });
+
+/* ---- estado público y cupos ---- */
+
+app.get("/api/meta", (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(quotaSnapshot(req));
+});
+
+// En modo público las claves se definen en el servidor (variables de entorno):
+// la interfaz no debe poder añadir, editar ni borrar claves.
+if (!APP_PASSWORD) {
+  app.use("/api/keys", (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+      next();
+      return;
+    }
+    res.status(403).json({ detail: "Modo demo: las claves se gestionan con variables de entorno." });
+  });
+}
 
 /* ---- claves ---- */
 
@@ -1102,6 +1286,8 @@ app.post("/api/image", concurrencyLimit("image", 2), async (req: Request<{}, {},
     if (prompt.length > 900) throw new HttpError(400, "El prompt no puede superar 900 caracteres.");
     if (!ALLOWED_SIZES.includes(size)) throw new HttpError(400, "Formato no soportado.");
 
+    quotaCheck(req, "images");
+
     const keyEntry = resolveKeyById(req.body.keyId);
     const wanted = Math.min(Math.max(Math.floor(Number(req.body.variants) || 1), 1), 2);
 
@@ -1165,6 +1351,8 @@ app.post("/api/image", concurrencyLimit("image", 2), async (req: Request<{}, {},
     }
 
     if (!saved.length) throw new HttpError(502, "No se pudo guardar ninguna imagen.");
+
+    quotaConsume(req, "images", saved.length);
 
     res.json({ items: saved, item: saved[0] });
   } catch (err) {
@@ -1344,6 +1532,8 @@ app.post("/api/chat", concurrencyLimit("chat", 2), async (req: Request<{}, {}, C
       throw new HttpError(400, "La imagen adjunta no es válida. Usa PNG, JPG o WebP.");
     }
 
+    quotaCheck(req, "chats");
+
     const keyEntry = resolveKeyById(req.body.keyId);
 
     let injected = false;
@@ -1437,6 +1627,8 @@ app.post("/api/chat", concurrencyLimit("chat", 2), async (req: Request<{}, {}, C
       throw new HttpError(502, "El asistente no respondió. Inténtalo otra vez.");
     }
 
+    quotaConsume(req, "chats");
+
     res.json({ reply: redactSecrets(reply, keyEntry.key), model: CHAT_MODEL });
   } catch (err) {
     sendError(res, err, "Error desconocido");
@@ -1524,10 +1716,9 @@ if (ENV_API_KEY && ENV_API_KEY.length < 12) {
 }
 
 if (IS_RENDER && !APP_PASSWORD) {
-  console.error(
-    "Seguridad: define APP_PASSWORD (y opcionalmente APP_USER / ALLOWED_HOSTS) antes de desplegar en Render. El servidor no arranca sin autenticación."
+  console.warn(
+    "Modo público: APP_PASSWORD no está definida. Cualquiera con el enlace puede usar la demo; los cupos diarios están activos."
   );
-  process.exit(1);
 }
 
 const server = app.listen(PORT, LISTEN_HOST, () => {

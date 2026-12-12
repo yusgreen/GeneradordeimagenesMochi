@@ -9,7 +9,7 @@
 > ### 🚀 Demo en vivo
 > **[Abrir demo](https://generadordeimagenesmochi.onrender.com)**
 >
-> **Contraseña de acceso:** `@mochi2026`
+> Acceso libre, **sin contraseña**. Para proteger los créditos de la API hay un cupo diario por persona: **5 imágenes** y **10 consultas** al asistente.
 >
 > El plan gratuito duerme el servicio tras unos minutos de inactividad: el primer acceso puede tardar ~30 s.
 
@@ -62,7 +62,7 @@ Mochi es una SPA (aplicación de una sola página) que actúa como **proxy segur
 - **Tipo:** aplicación web de un solo usuario (portafolio).
 - **Objetivo:** demostrar una arquitectura full-stack limpia, tipada y segura sin depender de frameworks de frontend ni de una base de datos.
 - **Almacenamiento:** archivos JSON y PNG en disco.
-- **Despliegue:** local en `127.0.0.1` y público en Render con login propio (cookie de sesión) y Basic Auth para la API.
+- **Despliegue:** local en `127.0.0.1` y público en Render, en modo demo sin contraseña y con cupos diarios; el login con cookie sigue disponible si se define `APP_PASSWORD`.
 
 ---
 
@@ -70,9 +70,10 @@ Mochi es una SPA (aplicación de una sola página) que actúa como **proxy segur
 
 - **Generación de imágenes** con tres formatos (`1024×1024`, `1536×1024`, `1024×1536`) y hasta dos variantes por petición.
 - **Galería local** con selección múltiple, lightbox, descarga en PNG/JPG/WebP y borrado con confirmación.
-- **Gestión de claves de API** con etiquetas, clave predeterminada, enmascarado y límite de 20 claves.
+- **Gestión de claves de API** con etiquetas, clave predeterminada, enmascarado y límite de 20 claves (solo en modo privado).
+- **Modo público con cupos** para compartir una demo sin contraseña: límite diario global y por IP, con el cupo restante visible en la interfaz.
 - **Asistente Mochi** que transforma ideas en prompts listos para usar, con soporte para hasta 5 imágenes de referencia.
-- **Seguridad de extremo a extremo:** autenticación, cabeceras HTTP, validación de origen/host, límites de peticiones y protección anti prompt-injection.
+- **Seguridad de extremo a extremo:** autenticación opcional, cabeceras HTTP, validación de origen/host, límites de peticiones, cupos diarios y protección anti prompt-injection.
 - **Persistencia robusta:** escrituras atómicas, respaldo automático de archivos corruptos y limpieza de resultados huérfanos.
 - **Accesibilidad:** navegación por hash, roles ARIA, foco gestionado en diálogos y `aria-live` en estados.
 
@@ -86,7 +87,7 @@ Mochi es una SPA (aplicación de una sola página) que actúa como **proxy segur
 | Lenguaje | TypeScript 5 (modo `strict`) | Ejecutado con `tsx` en desarrollo; compilado a `dist/` en producción |
 | Frontend | HTML5 + CSS3 + JavaScript vanilla | Sin frameworks ni paso de build |
 | Datos | Sistema de archivos (JSON/PNG) | Escrituras atómicas, sin base de datos |
-| Despliegue | Render | `0.0.0.0`, `PORT` dinámico, `trust proxy` y login con cookie |
+| Despliegue | Render | `0.0.0.0`, `PORT` dinámico, `trust proxy` y login opcional con cookie |
 
 ---
 
@@ -97,7 +98,7 @@ Navegador (SPA vanilla)
         │  fetch JSON (mismo origen)
         ▼
 Express + TypeScript (src/server.ts)
-        ├─ Login con cookie firmada + cabeceras de seguridad
+        ├─ Login opcional con cookie + cabeceras de seguridad
         ├─ API de claves / imágenes / galería / chat
         ├─ Persistencia atómica en data/ y outputs/
         └─ Proxy a la API de Agnes (clave solo en servidor)
@@ -182,12 +183,18 @@ Abre <http://127.0.0.1:8000>. La primera vez, añade tu clave en **Configuració
 | `AGNES_CHAT_MODEL` | `agnes-2.5-flash` | Modelo del asistente |
 | `AGNES_API_KEY` | — | Clave de Agnes por variable de entorno: no se guarda en disco y actúa como predeterminada |
 | `APP_USER` | `mochi` | Usuario de Basic Auth (el login web solo pide contraseña) |
-| `APP_PASSWORD` | — | Contraseña del login y de Basic Auth. **Obligatoria en Render** |
-| `SESSION_SECRET` | valor de `APP_PASSWORD` | Secreto con el que se firman las cookies de sesión |
+| `APP_PASSWORD` | — | Si está definida, activa el login y Basic Auth; si se deja vacía, la app abre en **modo público** |
+| `SESSION_SECRET` | aleatorio por arranque | Firma las cookies de sesión y anonimiza las IP de los cupos. Recomendada en producción |
+| `DAILY_IMAGE_LIMIT` | `30` | Imágenes por día en total (`0` desactiva el límite) |
+| `IP_IMAGE_LIMIT` | `5` | Imágenes por día y por IP (`0` desactiva el límite) |
+| `DAILY_CHAT_LIMIT` | `60` | Consultas al asistente por día en total (`0` desactiva el límite) |
+| `IP_CHAT_LIMIT` | `10` | Consultas al asistente por día y por IP (`0` desactiva el límite) |
 | `ALLOWED_HOSTS` | — | Hosts adicionales permitidos, separados por coma |
 | `RENDER_EXTERNAL_HOSTNAME` | — | Definida por Render; se acepta automáticamente |
 
 > Crea un archivo `.env` solo para desarrollo local. En Render configura las variables en el panel; **nunca** subas secretos al repositorio.
+
+> Sin `APP_PASSWORD`, la aplicación abre en **modo público**: no hay login y las claves no se pueden añadir ni borrar desde la interfaz; deben definirse con `AGNES_API_KEY`.
 
 ### Compatibilidad con otros proveedores
 
@@ -207,6 +214,18 @@ Mochi habla el protocolo **compatible con OpenAI** (`/images/generations` y `/ch
 - **Resultado** con proporción correcta, barra de progreso, hasta dos slots (A/B), descarga y prompt usado.
 - **Recientes:** las 8 últimas imágenes.
 - Atajo **Ctrl/Cmd + Enter** para generar.
+
+### Cupos de uso
+
+| Recurso | Límite diario global | Límite diario por IP |
+| --- | --- | --- |
+| Imágenes generadas | 30 | 5 |
+| Consultas al asistente | 60 | 10 |
+
+- El cupo restante se muestra bajo el botón **Generar** y se actualiza tras cada imagen.
+- Los contadores viven en `data/usage.json` (últimos 14 días). La IP se guarda **hasheada**: sirve para contar, no para identificar.
+- Al agotarse, la API responde `429` con un mensaje claro; el cupo se reinicia a medianoche UTC.
+- Los cuatro límites se ajustan con variables de entorno y `0` desactiva el que no interese.
 
 ### Galería
 
@@ -248,6 +267,14 @@ Las rutas de la API devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 | `POST` | `/login` | `password` → cookie de sesión firmada (7 días) |
 | `GET` | `/logout` | Borra la sesión y vuelve al login |
 
+> Estas rutas solo se usan cuando `APP_PASSWORD` está definida. En modo público, `/login` y `/logout` redirigen a la aplicación.
+
+### Estado y cupos
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `GET` | `/api/meta` | `authRequired`, límites, uso de hoy y cupo restante (`remaining.images` / `remaining.chats`) |
+
 ### Claves
 
 | Método | Ruta | Descripción |
@@ -258,6 +285,8 @@ Las rutas de la API devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 | `POST` | `/api/keys/:id/default` | Marca como predeterminada |
 | `DELETE` | `/api/keys/:id` | Elimina |
 | `POST` | `/api/keys/:id/test` | Verifica validez y compatibilidad (`{ generate: true }` hace una prueba real) |
+
+> En modo público, cualquier `POST`, `PATCH` o `DELETE` sobre `/api/keys` responde `403`: las claves se gestionan solo con variables de entorno.
 
 ### Imágenes y galería
 
@@ -277,7 +306,7 @@ Las rutas de la API devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 | `POST` | `/api/chat` | `messages`, `keyId`, `attachments` → `{ reply, model }` |
 | `GET` | `/healthz` | Comprobación de salud (sin autenticación) |
 
-**Códigos de estado:** `302` redirección al login (navegación sin sesión) · `400` petición inválida · `401`/`403` autenticación u origen · `404` no encontrado · `409` duplicado · `413` cuerpo demasiado grande · `429` límite de peticiones o intentos de login · `502`/`504` fallo del proveedor · `503` cola del proveedor saturada.
+**Códigos de estado:** `302` redirección al login (navegación sin sesión) · `400` petición inválida · `401` autenticación requerida · `403` origen no permitido o claves bloqueadas en modo público · `404` no encontrado · `409` duplicado · `413` cuerpo demasiado grande · `429` límite de peticiones, intentos de login o cupo diario agotado · `502`/`504` fallo del proveedor · `503` cola del proveedor saturada.
 
 ---
 
@@ -285,12 +314,13 @@ Las rutas de la API devuelven JSON. Los errores usan `{ "detail": "mensaje" }`.
 
 Mochi está diseñado para exponerse en internet sin filtrar credenciales:
 
-- **Autenticación:** pantalla de login propia (`/login`) con cookie de sesión firmada (HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, 7 días) y Basic Auth para clientes de API; máximo 10 intentos cada 10 minutos por IP. Obligatoria en Render.
+- **Autenticación opcional:** si `APP_PASSWORD` está definida, activa un login propio (`/login`) con cookie de sesión firmada (HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, 7 días) y Basic Auth para clientes de API, con un máximo de 10 intentos cada 10 minutos por IP. Sin contraseña, la app abre en modo público.
+- **Modo público:** sin sesión no hay mutaciones de claves (`403`) y los cupos diarios protegen los créditos de la API si el enlace se difunde.
 - **Claves fuera del cliente:** el navegador solo recibe una vista enmascarada; el servidor actúa como proxy.
 - **Cabeceras de seguridad:** CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, COOP/CORP y HSTS.
 - **Anti DNS-rebinding:** validación de `Host` contra una lista de hosts permitidos.
 - **Anti CSRF:** comprobación de `Origin` en peticiones que modifican estado.
-- **Límites:** 120 peticiones/min por IP y concurrencia máxima en `/api/image` y `/api/chat`.
+- **Límites:** 120 peticiones/min por IP, concurrencia máxima en `/api/image` y `/api/chat` y cupos diarios globales y por IP.
 - **Anti prompt-injection:** envoltura del texto en `<user_input>`, eliminación de tokens de rol falsos y detección de intentos de manipulación.
 - **SSRF e imágenes:** solo `http(s)`, bloqueo de hosts privados y validación de tamaño y *magic bytes*.
 - **Rutas:** `path.basename`, validación de nombre y contención dentro de `outputs/`.
@@ -339,7 +369,23 @@ Array ordenado del más reciente al más antiguo:
 ]
 ```
 
-Ambos archivos se escriben de forma **atómica** (temporal + `rename`). Si se corrompen, se conserva una copia de seguridad antes de recrearlos.
+### `data/usage.json`
+
+Contadores de los cupos diarios. Se conservan los últimos 14 días y las IP aparecen hasheadas con HMAC-SHA256:
+
+```json
+{
+  "days": {
+    "2026-12-11": {
+      "images": 3,
+      "chats": 5,
+      "ips": { "f3a9…": { "images": 1, "chats": 2 } }
+    }
+  }
+}
+```
+
+Los tres archivos se escriben de forma **atómica** (temporal + `rename`). Si se corrompen, se conserva una copia de seguridad antes de recrearlos.
 
 ---
 
@@ -369,7 +415,7 @@ Tokens definidos en `public/styles.css` (`:root`):
 - TypeScript con `strict: true`; la compilación (`tsc`) y la sintaxis del frontend se verifican en cada cambio.
 - Sin dependencias de frontend ni base de datos: superficie mínima y fácil de auditar.
 - **Sin tests automatizados ni linting todavía** (ver hoja de ruta).
-- Diseñada para **uso de un solo usuario**; no incluye multiusuario.
+- Diseñada para **uso de un solo usuario**; el modo público protege los créditos con cupos, no con cuentas.
 - El historial del chat vive en memoria del navegador.
 - En el plan gratuito de Render el disco es efímero.
 
@@ -378,7 +424,7 @@ Tokens definidos en `public/styles.css` (`:root`):
 - [ ] Tests de integración para la API (Vitest/Supertest).
 - [ ] ESLint + Prettier y CI en GitHub Actions.
 - [ ] Persistencia opcional en base de datos o almacenamiento de objetos.
-- [ ] Autenticación multiusuario y cuotas por usuario.
+- [ ] Cuentas de usuario y cuotas persistentes por cuenta.
 
 ---
 
@@ -392,12 +438,13 @@ Tokens definidos en `public/styles.css` (`:root`):
    - **Start Command:** `node dist/server.js`
    - **Health Check Path:** `/healthz`
 4. Añade las variables de entorno:
-   - `APP_PASSWORD` (**obligatoria**; en este despliegue de demo: `@mochi2026`).
-   - `APP_USER` (opcional, por defecto `mochi`).
-   - `AGNES_API_KEY` (**recomendada**: tu clave `sk-…`; así sobrevive a los redespliegues sin disco persistente).
+   - `AGNES_API_KEY` (**obligatoria** en modo público: tu clave `sk-…`; así sobrevive a los redespliegues sin disco persistente).
+   - `SESSION_SECRET` (recomendada): secreto estable para firmar sesiones y hashear las IP.
+   - `APP_PASSWORD` (**opcional**): si la defines, la demo pide contraseña; si la dejas vacía o la eliminas, abre al público.
+   - `DAILY_IMAGE_LIMIT` / `IP_IMAGE_LIMIT` / `DAILY_CHAT_LIMIT` / `IP_CHAT_LIMIT` para ajustar los cupos.
    - `ALLOWED_HOSTS` si usas un dominio propio.
-5. Crea el servicio y espera a **Live**. Abre la URL e introduce la contraseña (`APP_PASSWORD`) en la pantalla de login; la sesión dura 7 días.
-6. Entra en **Configuración**: si definiste `AGNES_API_KEY`, la verás como *Variable de entorno* (no editable desde la app); si no, añade tu clave manualmente.
+5. Crea el servicio y espera a **Live**. Abre la URL: en modo público entras directamente y verás el cupo restante bajo el botón **Generar**.
+6. Entra en **Configuración**: `AGNES_API_KEY` aparece como *Variable de entorno* (no editable desde la app). En modo público no se pueden añadir más claves.
 
 > **Persistencia:** en el plan gratuito el sistema de archivos es efímero. Para conservar claves e imágenes entre despliegues, usa un plan con disco persistente y móntalo en `/opt/render/project/src/data` y `/opt/render/project/src/outputs`.
 
@@ -414,10 +461,11 @@ Alternativa de desarrollo en Render: **Build** `npm install` · **Start** `npm s
 | “El modelo tardó demasiado…” | Timeout de 180 s (imagen) o 90 s (chat) |
 | “El modelo no devolvió ninguna imagen.” | Respuesta vacía del proveedor |
 | La galería aparece vacía tras mover archivos | `metadata.json` apunta a archivos que ya no existen |
-| El servidor no arranca en Render | Falta `APP_PASSWORD` |
+| La demo pide contraseña y no debería | `APP_PASSWORD` sigue definida en Render: bórrala y redespliega |
 | Error por `tsx` en Render | Usa el build con `--include=dev` o el comando `node dist/server.js` |
-| El navegador muestra `{"detail":"Autenticación requerida."}` | Sesión caducada o cookies bloqueadas: abre `/login` e introduce la contraseña |
-| La contraseña no funciona | `APP_PASSWORD` cambió en Render (cuida mayúsculas y espacios) |
+| `{"detail":"Límite diario…"}` o `429` al generar | Cupo agotado: se reinicia a medianoche UTC o se amplía con las variables de límites |
+| `{"detail":"Modo demo: las claves…"}` | En modo público las claves solo se definen con `AGNES_API_KEY` |
+| El navegador muestra `{"detail":"Autenticación requerida."}` | `APP_PASSWORD` activa el login: abre `/login` o inicia sesión de nuevo |
 | La galería se vacía sola | Plan Free: el disco es efímero y se borra en cada redespliegue |
 
 ---

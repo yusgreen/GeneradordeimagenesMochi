@@ -20,6 +20,7 @@
     format: "png",
     lightbox: -1,
     lastResult: null,
+    meta: null,
   };
 
   /* ----------------------------------------------------------
@@ -479,6 +480,50 @@
     renderKeyList();
   }
 
+  async function loadMeta() {
+    try {
+      state.meta = await api("/api/meta");
+    } catch {
+      state.meta = null;
+    }
+    renderMeta();
+  }
+
+  function renderMeta() {
+    const meta = state.meta;
+    const isPublic = Boolean(meta && !meta.settingsEditable);
+
+    // Sin contraseña no hay sesión que cerrar.
+    const logout = $("#logoutWrap");
+    if (logout) logout.hidden = Boolean(meta && !meta.authRequired);
+
+    // En modo público las claves solo se gestionan en el servidor.
+    const formPanel = $("#keyFormPanel");
+    if (formPanel) formPanel.hidden = isPublic;
+    const lede = $("#settingsLede");
+    if (lede) lede.hidden = isPublic;
+    const note = $("#settingsNote");
+    if (note) note.hidden = !isPublic;
+
+    const hint = $("#quotaHint");
+    if (!hint) return;
+
+    const left = meta && meta.remaining ? meta.remaining.images : null;
+    if (left === null || left === undefined) {
+      hint.hidden = true;
+      return;
+    }
+
+    hint.hidden = false;
+    if (left > 0) {
+      hint.textContent = `Te quedan ${left} ${left === 1 ? "imagen" : "imágenes"} hoy.`;
+      hint.dataset.mode = "";
+    } else {
+      hint.textContent = "Has agotado tus imágenes por hoy. Vuelve mañana.";
+      hint.dataset.mode = "err";
+    }
+  }
+
   /* ----------------------------------------------------------
      Galería
      ---------------------------------------------------------- */
@@ -814,7 +859,7 @@
         toast("Imagen generada");
       }
 
-      await loadItems();
+      await Promise.all([loadItems(), loadMeta()]);
     } catch (err) {
       finishLoader(false);
       if (state.lastResult) showResults([state.lastResult]);
@@ -1673,7 +1718,7 @@
     setView(VIEWS.includes(hash) ? hash : "create", false);
 
     try {
-      await Promise.all([loadKeys(), loadItems()]);
+      await Promise.all([loadKeys(), loadItems(), loadMeta()]);
     } catch (err) {
       toast("No se pudo conectar con el servidor", "err");
       setStatus(err.message, "err");

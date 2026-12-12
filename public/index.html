@@ -176,6 +176,7 @@
             <span id="genLabel">Generar imagen</span>
           </button>
           <p class="status" id="status" aria-live="polite"></p>
+          <p class="status" id="quotaHint" hidden></p>
         </form>
 
         <aside class="panel panel-result">
@@ -258,11 +259,12 @@
       <header class="view-head">
         <p class="eyebrow">Configuración</p>
         <h1>Claves de API</h1>
-        <p class="lede">Se guardan en este equipo, en <code>data/config.json</code>. El navegador nunca recibe la clave completa. Debe ser una clave de un proveedor compatible con OpenAI; pulsa «Probar» en cualquier clave para verificar que es válida y que puede generar imágenes.</p>
-        <p><a class="btn-ghost" href="/logout">Cerrar sesión</a></p>
+        <p class="lede" id="settingsLede">Se guardan en este equipo, en <code>data/config.json</code>. El navegador nunca recibe la clave completa. Debe ser una clave de un proveedor compatible con OpenAI; pulsa «Probar» en cualquier clave para verificar que es válida y que puede generar imágenes.</p>
+        <p class="lede" id="settingsNote" hidden>Esta demo funciona en modo público: la clave se define en el servidor con variables de entorno y no se puede añadir, editar ni borrar desde aquí.</p>
+        <p id="logoutWrap"><a class="btn-ghost" href="/logout">Cerrar sesión</a></p>
       </header>
 
-      <div class="panel">
+      <div class="panel" id="keyFormPanel">
         <h2 class="panel-title">Añadir clave</h2>
         <form class="key-form" id="keyForm" novalidate>
           <input type="text" id="keyLabel" maxlength="40" placeholder="Etiqueta (ej. Personal)" autocomplete="off" />
